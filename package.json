@@ -10,8 +10,8 @@
     "codegen": "graphql-codegen --config codegen.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --configLoader runner",
-    "test:rest": "node --import tsx --test --test-concurrency=1 tests/productos.test.ts tests/pedidos.test.ts tests/auth.test.ts tests/reportes.test.ts",
-    "test:seguridad": "node --import tsx --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts",
+    "test:rest": "node --import tsx --import ./scripts/setup-env-test.ts --test --test-concurrency=1 tests/productos.test.ts tests/pedidos.test.ts tests/auth.test.ts tests/reportes.test.ts",
+    "test:seguridad": "node --import tsx --import ./scripts/setup-env-test.ts --test --test-concurrency=1 tests/seguridad.test.ts tests/seguridad-login.test.ts tests/seguridad-fuerza-bruta.test.ts",
     "test:e2e": "playwright test",
     "check:security": "node --import tsx scripts/check-security.ts"
   },

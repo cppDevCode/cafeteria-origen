@@ -1,0 +1,114 @@
+enum TipoProducto {
+  EXPRESO
+  FILTRADO
+  PASTELERIA
+}
+
+enum EstadoPedido {
+  PENDIENTE
+  EN_PREPARACION
+  LISTO
+  ENTREGADO
+  CANCELADO
+}
+
+enum Rol {
+  ADMIN
+  BARISTA
+  MOZO
+  CLIENTE
+}
+
+type Variedad {
+  nombre: String!
+  descripcion: String!
+}
+
+type Producto {
+  id: ID!
+  tipo: TipoProducto!
+  nombre: String!
+  tamanio: String
+  gramosCafe: Int
+  variedad: Variedad
+  precio: Int!
+}
+
+type ItemPedido {
+  producto: Producto!
+  cantidad: Int!
+  subtotal: Int!
+}
+
+type Mesa {
+  id: ID!
+  numero: Int!
+  pedidos(estado: EstadoPedido): [Pedido!]!
+}
+
+type Pedido {
+  id: ID!
+  mesa: Mesa
+  estado: EstadoPedido!
+  items: [ItemPedido!]!
+  total: Int!
+  creadoEn: String!
+}
+
+type Resena {
+  id: ID!
+  autor: String!
+  texto: String!
+  puntaje: Int!
+  creadaEn: String!
+}
+
+type Usuario {
+  id: ID!
+  usuario: String!
+  rol: Rol!
+}
+
+type ReporteOrigen {
+  origen: String!
+  unidades: Int!
+  facturado: Int!
+}
+
+input FiltroProductos {
+  tipo: TipoProducto
+  origen: String
+  texto: String
+  precioMax: Int
+}
+
+input ItemPedidoInput {
+  productoId: ID!
+  cantidad: Int!
+}
+
+input NuevoPedidoInput {
+  mesaId: Int
+  items: [ItemPedidoInput!]!
+}
+
+type Query {
+  productos(filtro: FiltroProductos): [Producto!]!
+  producto(id: ID!): Producto
+  pedido(id: ID!): Pedido
+  pedidos(mesaId: Int, estado: EstadoPedido): [Pedido!]!
+  resenas: [Resena!]!
+  reportePorOrigen(desde: String, hasta: String): [ReporteOrigen!]!
+  usuarios: [Usuario!]!
+  yo: Usuario
+}
+
+type Mutation {
+  login(usuario: String!, contrasena: String!): Usuario!
+  logout: Boolean!
+  crearPedido(input: NuevoPedidoInput!): Pedido!
+  cambiarEstadoPedido(id: ID!, estado: EstadoPedido!): Pedido!
+  crearResena(texto: String!, puntaje: Int!): Resena!
+  cambiarRol(usuarioId: ID!, rol: Rol!): Usuario!
+  probarConexion(host: String!): Boolean!
+}

@@ -94,8 +94,8 @@ export async function ventasPorVariedad(
            SUM(pi.cantidad * pi.precio_unitario) AS total
       FROM pedido_items pi
       JOIN productos pr ON pr.id = pi.producto_id
-      GROUP BY pr.variedad, pr.nombre
-    HAVING pr.variedad = $1`;
+     WHERE pr.variedad = $1
+     GROUP BY pr.variedad, pr.nombre`;
 
   const { rows } = await db.query<VentaPorVariedad>(
     sql,
