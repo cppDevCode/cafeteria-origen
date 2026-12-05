@@ -2,14 +2,16 @@ import path from 'path';
 import express from 'express';
 import helmet from 'helmet';
 import config from './config';
+import { rechazarMutacionesPorGet } from './graphql/seguridad';
+import { crearMiddlewareGraphQL } from './graphql/servidor';
+import { validarCsrf, obtenerTokenCsrf } from './middleware/csrf';
 import { rutaNoEncontrada, manejadorErrores } from './middleware/errores';
-import authRoutes from './routes/auth.routes';
-import productosRoutes from './routes/productos.routes';
-import pedidosRoutes from './routes/pedidos.routes';
-import reportesRoutes from './routes/reportes.routes';
-import comentariosRoutes from './routes/comentarios.routes';
 import adminRoutes from './routes/admin.routes';
-import { validarCsrf, obtenerTokenCsrf } from './middleware/csrf'; // <-- Quitamos generarTokenCsrf
+import authRoutes from './routes/auth.routes';
+import comentariosRoutes from './routes/comentarios.routes';
+import pedidosRoutes from './routes/pedidos.routes';
+import productosRoutes from './routes/productos.routes';
+import reportesRoutes from './routes/reportes.routes';
 
 const app = express();
 
@@ -32,28 +34,27 @@ app.use(
     },
   })
 );
+
+// Archivos subidos por el panel de administración y sitio web estático.
+app.use('/uploads', express.static(config.uploadsDir));
+app.use(express.static(path.join(__dirname, 'public')));
+
+// --- Endpoint único GraphQL (POST /graphql con csrfPrevention de Apollo) ----
+app.use(
+  '/graphql',
+  rechazarMutacionesPorGet,
+  express.json({ limit: '100kb' }),
+  crearMiddlewareGraphQL()
+);
+
+// --- Rutas REST y salud (transición hacia GraphQL + healthcheck Docker) -----
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Archivos subidos por el panel de administración.
-app.use('/uploads', express.static(config.uploadsDir));
-
-// Sitio web estático
-app.use(express.static(path.join(__dirname, 'public')));
-
-// ============================================================================
-// CONFIGURACIÓN CSRF (Sin express-session, adaptado a Int. 1)
-// ============================================================================
-// El endpoint del token va primero y está exento de validación
 app.get('/api/csrf-token', obtenerTokenCsrf);
-
-// El middleware valida el resto de las peticiones (excepto el login, que ya lo maneja adentro)
 app.use(validarCsrf);
-// ============================================================================
 
-
-// --- API --------------------------------------------------------------------
-app.get('/api/salud', (req, res) => {
+app.get('/api/salud', (_req, res) => {
   res.json({ ok: true, servicio: 'cafeteria-origen', hora: new Date().toISOString() });
 });
 
