@@ -1,6 +1,7 @@
 import type { Rol as RolDominio } from '../../tipos';
 import type { ContextoGraphQL } from '../contexto';
 import type { Resolvers, Rol as RolGraphQL } from '../generated/types';
+import { resenaResolvers } from './resena.resolvers';
 
 const MAPA_ROL_GRAPHQL: Readonly<Record<RolDominio, RolGraphQL>> = {
   admin: 'ADMIN',
@@ -25,5 +26,9 @@ export const resolversBase: Resolvers<ContextoGraphQL> = {
         rol: mapearRolAGraphQL(context.usuario.rol),
       };
     },
+    ...resenaResolvers.Query,
+  },
+  Mutation: {
+    ...resenaResolvers.Mutation,
   },
 };
