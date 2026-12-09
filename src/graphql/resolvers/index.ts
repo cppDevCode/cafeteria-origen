@@ -1,21 +1,16 @@
-import type { Rol as RolDominio } from '../../tipos';
 import type { ContextoGraphQL } from '../contexto';
+import { mapearRolAGraphQL, usuarioResolvers } from './usuario.resolvers';
 import type { Resolvers, Rol as RolGraphQL } from '../generated/types';
 import { resenaResolvers } from './resena.resolvers';
 
-const MAPA_ROL_GRAPHQL: Readonly<Record<RolDominio, RolGraphQL>> = {
-  admin: 'ADMIN',
-  barista: 'BARISTA',
-  mozo: 'MOZO',
-  cliente: 'CLIENTE',
-};
-
-export function mapearRolAGraphQL(rol: RolDominio): RolGraphQL {
-  return MAPA_ROL_GRAPHQL[rol];
-}
+export { mapearRolAGraphQL };
 
 export const resolversBase: Resolvers<ContextoGraphQL> = {
   Query: {
+    ...usuarioResolvers.Query,
+  },
+  Mutation: {
+    ...usuarioResolvers.Mutation,
     yo: (_parent, _args, context) => {
       if (!context.usuario) {
         return null;
