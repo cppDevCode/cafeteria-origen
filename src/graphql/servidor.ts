@@ -2,14 +2,19 @@ import fs from 'fs';
 import path from 'path';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@apollo/server/express4';
+import { ApolloServerPluginLandingPageDisabled } from '@apollo/server/plugin/disabled';
 import type { RequestHandler } from 'express';
 import { crearContexto, type ContextoGraphQL } from './contexto';
 import type { Resolvers } from './generated/types';
 import { resolversBase } from './resolvers';
-import { formatearErrorGraphQL } from './seguridad';
+import { esEntornoProduccion, formatearErrorGraphQL } from './seguridad';
 
 const RUTA_SCHEMA = path.join(__dirname, 'schema.graphql');
 const typeDefs = fs.readFileSync(RUTA_SCHEMA, 'utf8');
+
+export interface OpcionesServidorApollo {
+  readonly entorno?: string;
+}
 
 function combinarResolvers(
   base: Resolvers<ContextoGraphQL>,
@@ -32,23 +37,30 @@ function combinarResolvers(
 
 /**
  * Crea una instancia de Apollo Server 4 con el contrato SDL como única fuente
- * de verdad, prevención CSRF activa y formateo seguro de errores.
+ * de verdad, prevención CSRF activa, formateo seguro de errores y bloqueo de
+ * introspección + Sandbox cuando el entorno es producción (Falla #25).
  */
 export function crearServidorApollo(
-  resolversExtra?: Resolvers<ContextoGraphQL>
+  resolversExtra?: Resolvers<ContextoGraphQL>,
+  opciones?: OpcionesServidorApollo
 ): ApolloServer<ContextoGraphQL> {
+  const enProduccion = esEntornoProduccion(opciones?.entorno);
+
   return new ApolloServer<ContextoGraphQL>({
     typeDefs,
     resolvers: combinarResolvers(resolversBase, resolversExtra),
     csrfPrevention: true,
+    introspection: !enProduccion,
+    plugins: enProduccion ? [ApolloServerPluginLandingPageDisabled()] : [],
     formatError: formatearErrorGraphQL,
   });
 }
 
-let promesaMiddlewareGraphQL: Promise<RequestHandler> | null = null;
+let promesaMiddlewareDesarrollo: Promise<RequestHandler> | null = null;
+let promesaMiddlewareProduccion: Promise<RequestHandler> | null = null;
 
-async function inicializarMiddlewareGraphQL(): Promise<RequestHandler> {
-  const servidor = crearServidorApollo();
+async function inicializarMiddlewareGraphQL(entorno: string): Promise<RequestHandler> {
+  const servidor = crearServidorApollo(undefined, { entorno });
   await servidor.start();
   return expressMiddleware(servidor, {
     context: async ({ req, res }) => crearContexto(req, res),
@@ -56,15 +68,26 @@ async function inicializarMiddlewareGraphQL(): Promise<RequestHandler> {
 }
 
 /**
- * Devuelve un middleware Express que inicia perezosamente una única instancia
- * de Apollo Server y delega las peticiones de `/graphql`.
+ * Devuelve un middleware Express que enruta hacia la instancia configurada
+ * según el entorno activo (`production` vs desarrollo/test), garantizando que
+ * en producción nunca queden habilitados la introspección ni Apollo Sandbox.
  */
 export function crearMiddlewareGraphQL(): RequestHandler {
   return (req, res, next) => {
-    if (!promesaMiddlewareGraphQL) {
-      promesaMiddlewareGraphQL = inicializarMiddlewareGraphQL();
+    if (esEntornoProduccion()) {
+      if (!promesaMiddlewareProduccion) {
+        promesaMiddlewareProduccion = inicializarMiddlewareGraphQL('production');
+      }
+      promesaMiddlewareProduccion
+        .then((handler) => handler(req, res, next))
+        .catch(next);
+      return;
     }
-    promesaMiddlewareGraphQL
+
+    if (!promesaMiddlewareDesarrollo) {
+      promesaMiddlewareDesarrollo = inicializarMiddlewareGraphQL('development');
+    }
+    promesaMiddlewareDesarrollo
       .then((handler) => handler(req, res, next))
       .catch(next);
   };
