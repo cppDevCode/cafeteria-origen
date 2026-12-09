@@ -1,6 +1,9 @@
 import type { NextFunction, Request, Response } from 'express';
 import { Kind, parse, type GraphQLFormattedError } from 'graphql';
 
+export const MENSAJE_INTROSPECCION_DESHABILITADA =
+  'La introspección del esquema está deshabilitada en producción.';
+
 const CODIGOS_CONTROLADOS: ReadonlySet<string> = new Set([
   'BAD_USER_INPUT',
   'NOT_FOUND',
@@ -11,6 +14,14 @@ const CODIGOS_CONTROLADOS: ReadonlySet<string> = new Set([
   'GRAPHQL_PARSE_FAILED',
   'BAD_REQUEST',
 ]);
+
+/**
+ * Evalúa de forma estricta si el entorno indicado (o `process.env.NODE_ENV`
+ * cuando se omite) corresponde a producción (`'production'`).
+ */
+export function esEntornoProduccion(entorno?: string): boolean {
+  return (entorno ?? process.env.NODE_ENV) === 'production';
+}
 
 /**
  * Determina mediante el AST de GraphQL si el documento enviado contiene alguna
@@ -59,6 +70,7 @@ export function rechazarMutacionesPorGet(
 
 /**
  * Formateador centralizado de errores GraphQL:
+ * - Traduce el rechazo de introspección en producción al castellano sin revelar el motor.
  * - Preserva `message` y `extensions.code` de los errores controlados del dominio.
  * - Elimina siempre `stacktrace` y metadatos internos.
  * - Enmascara cualquier excepción no prevista (incluyendo errores SQL) como
@@ -68,6 +80,15 @@ export function formatearErrorGraphQL(
   formattedError: GraphQLFormattedError,
   _error: unknown
 ): GraphQLFormattedError {
+  if (formattedError.extensions?.validationErrorCode === 'INTROSPECTION_DISABLED') {
+    return {
+      message: MENSAJE_INTROSPECCION_DESHABILITADA,
+      ...(formattedError.locations ? { locations: formattedError.locations } : {}),
+      ...(formattedError.path ? { path: formattedError.path } : {}),
+      extensions: { code: 'GRAPHQL_VALIDATION_FAILED' },
+    };
+  }
+
   const codigoOriginal =
     typeof formattedError.extensions?.code === 'string'
       ? formattedError.extensions.code
