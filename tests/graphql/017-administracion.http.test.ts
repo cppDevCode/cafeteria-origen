@@ -187,21 +187,23 @@ async function limpiarTodo(registro: RegistroLimpieza): Promise<void> {
   }
   registro.archivosUploads.length = 0;
 
-  if (registro.pedidoIds.length > 0) {
-    await db.query('DELETE FROM pedido_items WHERE pedido_id = ANY($1::int[])', [
-      registro.pedidoIds,
-    ]);
-    await db.query('DELETE FROM pedidos WHERE id = ANY($1::int[])', [registro.pedidoIds]);
-    registro.pedidoIds.length = 0;
+  for (const pedidoId of registro.pedidoIds) {
+    await db.query('DELETE FROM pedido_items WHERE pedido_id = $1', [pedidoId]);
   }
-  if (registro.productoIds.length > 0) {
-    await db.query('DELETE FROM productos WHERE id = ANY($1::int[])', [registro.productoIds]);
-    registro.productoIds.length = 0;
+  for (const pedidoId of registro.pedidoIds) {
+    await db.query('DELETE FROM pedidos WHERE id = $1', [pedidoId]);
   }
-  if (registro.usuarioIds.length > 0) {
-    await db.query('DELETE FROM usuarios WHERE id = ANY($1::int[])', [registro.usuarioIds]);
-    registro.usuarioIds.length = 0;
+  registro.pedidoIds.length = 0;
+
+  for (const productoId of registro.productoIds) {
+    await db.query('DELETE FROM productos WHERE id = $1', [productoId]);
   }
+  registro.productoIds.length = 0;
+
+  for (const usuarioId of registro.usuarioIds) {
+    await db.query('DELETE FROM usuarios WHERE id = $1', [usuarioId]);
+  }
+  registro.usuarioIds.length = 0;
 }
 
 describe('017 — Nivel Integración HTTP: POST /api/admin/imagenes y POST /graphql de administracion', () => {
