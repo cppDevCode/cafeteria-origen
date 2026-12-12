@@ -125,17 +125,18 @@ async function insertarPedidoConItem(
 }
 
 async function limpiarRegistrosDb(registro: RegistroLimpiezaDb): Promise<void> {
-  if (registro.pedidoIds.length > 0) {
-    await db.query('DELETE FROM pedido_items WHERE pedido_id = ANY($1::int[])', [
-      registro.pedidoIds,
-    ]);
-    await db.query('DELETE FROM pedidos WHERE id = ANY($1::int[])', [registro.pedidoIds]);
-    registro.pedidoIds.length = 0;
+  for (const pedidoId of registro.pedidoIds) {
+    await db.query('DELETE FROM pedido_items WHERE pedido_id = $1', [pedidoId]);
   }
-  if (registro.productoIds.length > 0) {
-    await db.query('DELETE FROM productos WHERE id = ANY($1::int[])', [registro.productoIds]);
-    registro.productoIds.length = 0;
+  for (const pedidoId of registro.pedidoIds) {
+    await db.query('DELETE FROM pedidos WHERE id = $1', [pedidoId]);
   }
+  registro.pedidoIds.length = 0;
+
+  for (const productoId of registro.productoIds) {
+    await db.query('DELETE FROM productos WHERE id = $1', [productoId]);
+  }
+  registro.productoIds.length = 0;
 }
 
 describe('017 — Nivel Unitario: conexion, reportes, firma binaria y esquemas Zod de administracion', () => {
