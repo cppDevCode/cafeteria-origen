@@ -2,6 +2,8 @@
 
 Cada tarea detalla los archivos involucrados y los tests exactos (`'CA-N: ...'`) en `tests/graphql/017-administracion.*.test.ts` que verifican los criterios `CA-1` a `CA-9`.
 
+> **Entorno de base de datos y limpieza en tests:** Los tests de Vitest corren sobre `pg-mem` (`src/db.ts`, con `NODE_ENV=test` y sin `USE_REAL_DB`), no sobre un PostgreSQL real. Por una limitación de `pg-mem`, la limpieza de los datos de prueba en `afterEach` debe borrar por `id` de a una fila en un bucle (`DELETE FROM pedido_items WHERE pedido_id = $1` y `DELETE ... WHERE id = $1`, respetando el orden `pedido_items`, `pedidos`, `productos`, `usuarios`) y **no** usar `= ANY($1::int[])`.
+
 - [ ] **T-1: Implementar `src/services/conexion.service.ts` (`probarConexion`)**
   - **Archivos:** `src/services/conexion.service.ts`.
   - **Detalle:** Exportar `HOSTS_PERMITIDOS`, `TIMEOUT_PING_MS = 5000`, `MENSAJE_HOST_NO_PERMITIDO`, `EjecutorSpawn` y `probarConexion(host, ejecutor = spawn)` validando host contra lista blanca exacta, ejecutando `spawn('ping', ['-c', '3', host], { shell: false })`, con timeout de `5000` ms (`proc.kill()`), manejo de evento `error` y guard de resolución única.
