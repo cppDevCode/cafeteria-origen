@@ -111,6 +111,11 @@
   - `router.post('/imagenes', express.json({ limit: '8mb' }), validarFirmaImagen, manejarSubidaArchivo);`
   - `router.post('/subir-archivo', express.json({ limit: '8mb' }), manejarSubidaArchivo);` *(marcada como `@deprecated` en JSDoc hasta la rama `020`)*.
 
+### 1.7 Estrategia de aislamiento y limpieza de datos en tests (`pg-mem`)
+- Los tests de Vitest (`tests/graphql/017-administracion.*.test.ts`) se ejecutan sobre `pg-mem` en memoria (`src/db.ts`, con `NODE_ENV=test` y sin `USE_REAL_DB`), y **no** contra un servidor PostgreSQL real.
+- Por una limitación de `pg-mem`, las sentencias `DELETE ... WHERE <columna> = ANY($1::int[])` devuelven `rowCount: 0` y no eliminan filas, lo que dejaría datos residuales entre casos de prueba dentro del mismo archivo.
+- Por lo tanto, la limpieza de datos de prueba en `afterEach` debe borrar los registros de a una fila en un bucle parametrizado (`DELETE FROM pedido_items WHERE pedido_id = $1`, `DELETE FROM pedidos WHERE id = $1`, `DELETE FROM productos WHERE id = $1`, `DELETE FROM usuarios WHERE id = $1`), respetando estrictamente el orden `pedido_items` → `pedidos` → `productos` → `usuarios`, y **nunca** usar `= ANY($1::int[])`.
+
 ---
 
 ## 2. Archivos a Crear o Modificar
