@@ -1,6 +1,30 @@
 import type { NextFunction, Request, Response } from 'express';
-import { Kind, parse, type GraphQLFormattedError } from 'graphql';
+import {
+  GraphQLError,
+  Kind,
+  parse,
+  type GraphQLFormattedError,
+  type OperationDefinitionNode,
+  type SelectionSetNode,
+  type ValidationContext,
+  type ValidationRule,
+} from 'graphql';
 
+export {
+  limpiarFallosCuentaLogin,
+  MAX_INTENTOS_LOGIN_CUENTA,
+  MAX_INTENTOS_LOGIN_IP,
+  MENSAJE_DEMASIADOS_INTENTOS_LOGIN,
+  obtenerIpCliente,
+  registrarFalloRateLimitLogin,
+  reiniciarRateLimitLogin,
+  VENTANA_LOGIN_MS,
+  verificarRateLimitLogin,
+  type SolicitudConIp,
+} from './rate-limit';
+
+export const MAX_ALIAS_POR_OPERACION = 5;
+export const MENSAJE_LIMITE_ALIAS = 'La operación supera el máximo permitido de 5 alias.';
 export const MENSAJE_INTROSPECCION_DESHABILITADA =
   'La introspección del esquema está deshabilitada en producción.';
 
@@ -68,9 +92,78 @@ export function rechazarMutacionesPorGet(
   next();
 }
 
+function contarAliasEnSeleccion(
+  selectionSet: SelectionSetNode,
+  context: ValidationContext,
+  fragmentosEnCurso: ReadonlySet<string>
+): number {
+  let total = 0;
+
+  for (const seleccion of selectionSet.selections) {
+    if (seleccion.kind === Kind.FIELD) {
+      if (seleccion.alias) {
+        total += 1;
+      }
+      if (seleccion.selectionSet) {
+        total += contarAliasEnSeleccion(seleccion.selectionSet, context, fragmentosEnCurso);
+      }
+      continue;
+    }
+
+    if (seleccion.kind === Kind.INLINE_FRAGMENT) {
+      total += contarAliasEnSeleccion(seleccion.selectionSet, context, fragmentosEnCurso);
+      continue;
+    }
+
+    if (seleccion.kind === Kind.FRAGMENT_SPREAD) {
+      const nombre = seleccion.name.value;
+      if (fragmentosEnCurso.has(nombre)) {
+        continue;
+      }
+
+      const fragmento = context.getFragment(nombre);
+      if (!fragmento) {
+        continue;
+      }
+
+      const siguientes = new Set(fragmentosEnCurso);
+      siguientes.add(nombre);
+      total += contarAliasEnSeleccion(fragmento.selectionSet, context, siguientes);
+    }
+  }
+
+  return total;
+}
+
+/**
+ * Regla AST que limita la cantidad de alias por operación (incluyendo alias
+ * expandidos dentro de fragmentos inline y nombrados) para mitigar la Falla #26.
+ */
+export function limiteDeAlias(maxAlias = MAX_ALIAS_POR_OPERACION): ValidationRule {
+  const limite = Math.max(0, Math.floor(maxAlias));
+
+  return (context: ValidationContext) => ({
+    OperationDefinition(operacion: OperationDefinitionNode) {
+      const totalAlias = contarAliasEnSeleccion(operacion.selectionSet, context, new Set());
+      if (totalAlias > limite) {
+        context.reportError(
+          new GraphQLError(MENSAJE_LIMITE_ALIAS, {
+            nodes: [operacion],
+            extensions: {
+              code: 'BAD_USER_INPUT',
+              codigoSeguridad: 'BAD_USER_INPUT',
+            },
+          })
+        );
+      }
+    },
+  });
+}
+
 /**
  * Formateador centralizado de errores GraphQL:
  * - Traduce el rechazo de introspección en producción al castellano sin revelar el motor.
+ * - Restituye `codigoSeguridad` para reglas AST cuya clasificación pisa Apollo Server 4.
  * - Preserva `message` y `extensions.code` de los errores controlados del dominio.
  * - Elimina siempre `stacktrace` y metadatos internos.
  * - Enmascara cualquier excepción no prevista (incluyendo errores SQL) como
@@ -86,6 +179,22 @@ export function formatearErrorGraphQL(
       ...(formattedError.locations ? { locations: formattedError.locations } : {}),
       ...(formattedError.path ? { path: formattedError.path } : {}),
       extensions: { code: 'GRAPHQL_VALIDATION_FAILED' },
+    };
+  }
+
+  // Apollo Server 4 sobreescribe `extensions.code` con GRAPHQL_VALIDATION_FAILED
+  // en errores de `validationRules`, conservando el resto de `extensions`.
+  const codigoSeguridad = formattedError.extensions?.codigoSeguridad;
+  if (
+    typeof codigoSeguridad === 'string' &&
+    CODIGOS_CONTROLADOS.has(codigoSeguridad) &&
+    codigoSeguridad !== 'INTERNAL_SERVER_ERROR'
+  ) {
+    return {
+      message: formattedError.message,
+      ...(formattedError.locations ? { locations: formattedError.locations } : {}),
+      ...(formattedError.path ? { path: formattedError.path } : {}),
+      extensions: { code: codigoSeguridad },
     };
   }
 

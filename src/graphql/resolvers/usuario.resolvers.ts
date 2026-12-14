@@ -4,6 +4,12 @@ import * as usuariosService from '../../services/usuarios.service';
 import type { Rol as RolDominio, Usuario as UsuarioDominio } from '../../tipos';
 import type { ContextoGraphQL } from '../contexto';
 import { errorNoAutenticado, validarConZod } from '../errores';
+import {
+  limpiarFallosCuentaLogin,
+  obtenerIpCliente,
+  registrarFalloRateLimitLogin,
+  verificarRateLimitLogin,
+} from '../rate-limit';
 import type {
   Resolvers,
   Rol as RolGraphQL,
@@ -71,11 +77,18 @@ export const usuarioResolvers: Resolvers<ContextoGraphQL> = {
   Mutation: {
     login: async (_parent, args, context) => {
       const { usuario, contrasena } = validarConZod(esquemaLogin, args);
+      const ip = obtenerIpCliente(context.req);
+
+      verificarRateLimitLogin(usuario, ip);
+
       const autenticado = await usuariosService.autenticar(usuario, contrasena);
 
       if (!autenticado) {
+        registrarFalloRateLimitLogin(usuario, ip);
         throw errorNoAutenticado(MENSAJE_CREDENCIALES_INVALIDAS);
       }
+
+      limpiarFallosCuentaLogin(usuario);
 
       if (context.req && context.res) {
         crearSesion(context.req, context.res, {
