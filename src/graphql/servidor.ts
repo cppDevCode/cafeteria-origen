@@ -7,7 +7,12 @@ import type { RequestHandler } from 'express';
 import { crearContexto, type ContextoGraphQL } from './contexto';
 import type { Resolvers } from './generated/types';
 import { resolversBase } from './resolvers';
-import { esEntornoProduccion, formatearErrorGraphQL } from './seguridad';
+import {
+  esEntornoProduccion,
+  formatearErrorGraphQL,
+  limiteDeAlias,
+  MAX_ALIAS_POR_OPERACION,
+} from './seguridad';
 
 const RUTA_SCHEMA = path.join(__dirname, 'schema.graphql');
 const typeDefs = fs.readFileSync(RUTA_SCHEMA, 'utf8');
@@ -51,6 +56,7 @@ export function crearServidorApollo(
     resolvers: combinarResolvers(resolversBase, resolversExtra),
     csrfPrevention: true,
     introspection: !enProduccion,
+    validationRules: [limiteDeAlias(MAX_ALIAS_POR_OPERACION)],
     plugins: enProduccion ? [ApolloServerPluginLandingPageDisabled()] : [],
     formatError: formatearErrorGraphQL,
   });
