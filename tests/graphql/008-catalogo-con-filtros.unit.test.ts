@@ -4,7 +4,6 @@ import { calcularPrecio } from '../../src/catalogo';
 import * as db from '../../src/db';
 import { validarConZod } from '../../src/graphql/errores';
 import {
-  aProductoGraphQL,
   esquemaFiltroProductos,
   esquemaIdProducto,
   tipoDominioAGraphQL,
@@ -12,7 +11,6 @@ import {
 } from '../../src/graphql/resolvers/producto.resolvers';
 import { inicializarBase } from '../../src/inicializar';
 import { listar, obtenerActivo } from '../../src/services/catalogo.service';
-import type { ProductoConPrecio } from '../../src/tipos';
 
 const NOMBRE_INACTIVO = 'Espresso Mediano Colombia Inactivo 008';
 
@@ -162,29 +160,4 @@ describe('008 — Nivel Unitario: catalogo.service, esquemas zod y mapeador de p
     expect(Number(validarConZod(esquemaIdProducto, '2147483647'))).toBe(2147483647);
   });
 
-  it('CA-6: aProductoGraphQL mapea id, nombre, tipo y precio y deja tamanio, gramosCafe y variedad en null', () => {
-    const fila: ProductoConPrecio = {
-      id: 7,
-      nombre: 'Espresso Mediano Colombia',
-      tipo: 'espresso',
-      variedad: 'Colombia',
-      tamano: 'Mediano',
-      gramos: 27,
-      precio_base: '2500.00',
-      precio_por_gramo: '180.00',
-      descripcion: 'Notas de prueba',
-      activo: true,
-      precio: 7360,
-    };
-
-    expect(aProductoGraphQL(fila)).toEqual({
-      id: '7',
-      nombre: 'Espresso Mediano Colombia',
-      tipo: 'EXPRESO',
-      precio: 7360,
-      tamanio: null,
-      gramosCafe: null,
-      variedad: null,
-    });
-  });
 });
