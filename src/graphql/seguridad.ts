@@ -43,6 +43,9 @@ const CONTENT_TYPES_SIMPLES_SIN_PREFLIGHT: ReadonlySet<string> = new Set([
   'application/x-www-form-urlencoded',
   'multipart/form-data',
 ]);
+export const MENSAJE_CONSULTA_INVALIDA = 'La consulta GraphQL no es válida.';
+export const MENSAJE_VARIABLES_INVALIDAS =
+  'Los datos enviados en las variables de la consulta no son válidos.';
 
 const CODIGOS_CONTROLADOS: ReadonlySet<string> = new Set([
   'BAD_USER_INPUT',
@@ -106,6 +109,45 @@ export function rechazarMutacionesPorGet(
   }
 
   next();
+}
+
+function esGraphQLError(error: unknown): error is GraphQLError {
+  if (error instanceof GraphQLError) {
+    return true;
+  }
+  // Cuando `graphql` convive en CJS (Apollo Server) y ESM (Vitest), `instanceof`
+  // no cruza entre módulos aunque la instancia sea un `GraphQLError` real;
+  // `graphql-js` define `Symbol.toStringTag = 'GraphQLError'` en su prototipo.
+  return error instanceof Error && Object.prototype.toString.call(error) === '[object GraphQLError]';
+}
+
+/**
+ * Determina mediante el AST de GraphQL si un error corresponde a un fallo de
+ * coerción de variables (`Kind.VARIABLE_DEFINITION`) generado por `graphql-js`.
+ */
+export function esErrorCoercionVariable(error: unknown): boolean {
+  if (!esGraphQLError(error)) {
+    return false;
+  }
+  return Boolean(error.nodes?.some((nodo) => nodo.kind === Kind.VARIABLE_DEFINITION));
+}
+
+function tieneCodigoSeguridadControlado(formattedError: GraphQLFormattedError): boolean {
+  const codigoSeguridad = formattedError.extensions?.codigoSeguridad;
+  return typeof codigoSeguridad === 'string' && CODIGOS_CONTROLADOS.has(codigoSeguridad);
+}
+
+function construirErrorFormateado(
+  formattedError: GraphQLFormattedError,
+  mensaje: string,
+  codigo: string
+): GraphQLFormattedError {
+  return {
+    message: mensaje,
+    ...(formattedError.locations ? { locations: formattedError.locations } : {}),
+    ...(formattedError.path ? { path: formattedError.path } : {}),
+    extensions: { code: codigo },
+  };
 }
 
 /**
@@ -304,6 +346,9 @@ export function limiteDeAlias(maxAlias = MAX_ALIAS_POR_OPERACION): ValidationRul
  * Formateador centralizado de errores GraphQL:
  * - Traduce el rechazo de introspección en producción al castellano sin revelar el motor.
  * - Restituye `codigoSeguridad` para reglas AST cuya clasificación pisa Apollo Server 4.
+ * - Sanea errores de coerción de variables en todos los entornos para evitar reflejo de entrada.
+ * - En producción, reemplaza errores genéricos de validación y parseo para suprimir sugerencias
+ *   del esquema (`Did you mean`) y literales reflejados, conservando reglas AST de seguridad.
  * - Preserva `message` y `extensions.code` de los errores controlados del dominio.
  * - Elimina siempre `stacktrace` y metadatos internos.
  * - Enmascara cualquier excepción no prevista (incluyendo errores SQL) como
@@ -311,15 +356,15 @@ export function limiteDeAlias(maxAlias = MAX_ALIAS_POR_OPERACION): ValidationRul
  */
 export function formatearErrorGraphQL(
   formattedError: GraphQLFormattedError,
-  _error: unknown
+  error: unknown,
+  entorno?: string
 ): GraphQLFormattedError {
   if (formattedError.extensions?.validationErrorCode === 'INTROSPECTION_DISABLED') {
-    return {
-      message: MENSAJE_INTROSPECCION_DESHABILITADA,
-      ...(formattedError.locations ? { locations: formattedError.locations } : {}),
-      ...(formattedError.path ? { path: formattedError.path } : {}),
-      extensions: { code: 'GRAPHQL_VALIDATION_FAILED' },
-    };
+    return construirErrorFormateado(
+      formattedError,
+      MENSAJE_INTROSPECCION_DESHABILITADA,
+      'GRAPHQL_VALIDATION_FAILED'
+    );
   }
 
   if (
@@ -364,19 +409,34 @@ export function formatearErrorGraphQL(
       ? formattedError.extensions.code
       : 'INTERNAL_SERVER_ERROR';
 
-  if (CODIGOS_CONTROLADOS.has(codigoOriginal) && codigoOriginal !== 'INTERNAL_SERVER_ERROR') {
-    return {
-      message: formattedError.message,
-      ...(formattedError.locations ? { locations: formattedError.locations } : {}),
-      ...(formattedError.path ? { path: formattedError.path } : {}),
-      extensions: { code: codigoOriginal },
-    };
+  if (codigoOriginal === 'BAD_USER_INPUT' && esErrorCoercionVariable(error)) {
+    return construirErrorFormateado(
+      formattedError,
+      MENSAJE_VARIABLES_INVALIDAS,
+      'BAD_USER_INPUT'
+    );
   }
 
-  return {
-    message: 'Ocurrió un error interno.',
-    ...(formattedError.locations ? { locations: formattedError.locations } : {}),
-    ...(formattedError.path ? { path: formattedError.path } : {}),
-    extensions: { code: 'INTERNAL_SERVER_ERROR' },
-  };
+  if (esEntornoProduccion(entorno)) {
+    const esValidacionGenerica =
+      codigoOriginal === 'GRAPHQL_VALIDATION_FAILED' &&
+      !tieneCodigoSeguridadControlado(formattedError);
+    if (esValidacionGenerica || codigoOriginal === 'GRAPHQL_PARSE_FAILED') {
+      return construirErrorFormateado(
+        formattedError,
+        MENSAJE_CONSULTA_INVALIDA,
+        codigoOriginal
+      );
+    }
+  }
+
+  if (CODIGOS_CONTROLADOS.has(codigoOriginal) && codigoOriginal !== 'INTERNAL_SERVER_ERROR') {
+    return construirErrorFormateado(formattedError, formattedError.message, codigoOriginal);
+  }
+
+  return construirErrorFormateado(
+    formattedError,
+    'Ocurrió un error interno.',
+    'INTERNAL_SERVER_ERROR'
+  );
 }
