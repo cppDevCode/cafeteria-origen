@@ -13,7 +13,7 @@ Reglas de dominio y seguridad:
 - Todo filtro viaja a PostgreSQL con marcadores posicionales `$1, $2...` (Falla #2 del TP4). Prohibido interpolar `${...}` en SQL.
 - `filtro.precioMax` se aplica sobre el **precio calculado** (`precio_base + gramos × precio_por_gramo`), expresado en pesos enteros.
 - `filtro.origen` se corresponde con la columna `variedad` (`Brasil`, `Colombia`, `Etiopía`). Se compara por igualdad exacta (parametrizada).
-- `filtro.texto` busca (sin distinguir mayúsculas) en `nombre` y `descripcion` con `ILIKE`; los comodines `%` y `_` ingresados por el usuario se escapan para que se traten como texto literal.
+- `filtro.texto` busca (sin distinguir mayúsculas) en `nombre` y `descripcion` con `ILIKE` parametrizado y un refinamiento literal posterior, de modo que los comodines `%` y `_` ingresados por el usuario se traten como texto literal (comportamiento idéntico en pg-mem y PostgreSQL real; no se usa `ESCAPE`).
 - `TipoProducto` de GraphQL se traduce al dominio con un traductor tipado: `EXPRESO ↔ 'espresso'`, `FILTRADO ↔ 'filtrado'`, `PASTELERIA ↔ 'pasteleria'`.
 - Ningún mensaje de error refleja la entrada del usuario (regla anti-XSS #5–#7).
 - Los resolvers son delgados: validan con `zod`, delegan en el servicio y traducen el resultado/error al contrato SDL.
@@ -61,7 +61,7 @@ type Query {
 }
 ```
 
-En esta rama se resuelven `Query.productos`, `Query.producto`, `Producto.id`, `Producto.tipo`, `Producto.nombre` y `Producto.precio`. Los campos `tamanio`, `gramosCafe` y `variedad` se resuelven en la especificación 009.
+En esta rama se resuelven `Query.productos`, `Query.producto`, devolviendo `id`, `nombre`, `tipo` y `precio` mediante un mapeador puro `aProductoGraphQL`. Los campos `tamanio`, `gramosCafe` y `variedad` quedan en `null` hasta la especificación 009, que los resuelve.
 
 ## 3. Criterios de Aceptación
 
@@ -72,17 +72,18 @@ En esta rama se resuelven `Query.productos`, `Query.producto`, `Producto.id`, `P
 - **CA-5:** **Dado** un `filtro` inválido (`precioMax` negativo, `texto` o `origen` de más de 100 caracteres, `texto` o `origen` vacío o sólo espacios, `precioMax` mayor a 1.000.000), **Cuando** se ejecuta `productos`, **Entonces** falla con `extensions.code: "BAD_USER_INPUT"`, mensaje en castellano que no refleja la entrada, y no se ejecuta ninguna consulta SQL.
 - **CA-6:** **Dado** un `id` de producto activo existente, **Cuando** se ejecuta `producto(id)`, **Entonces** devuelve ese producto con `id`, `nombre`, `tipo` y `precio` (de `calcularPrecio()`).
 - **CA-7:** **Dado** un `id` con formato válido pero inexistente, o perteneciente a un producto inactivo, **Cuando** se ejecuta `producto(id)`, **Entonces** devuelve `null` sin errores (nunca `INTERNAL_SERVER_ERROR`).
-- **CA-8:** **Dado** un `id` que no es un entero positivo (`"abc"`, `"-1"`, `"1.5"`, `"1; DROP TABLE"`, vacío), **Cuando** se ejecuta `producto(id)`, **Entonces** falla con `BAD_USER_INPUT` sin consultar la base de datos ni reflejar el valor recibido.
+- **CA-8:** **Dado** un `id` que no es un entero positivo o excede el máximo de `INTEGER` de PostgreSQL (`2147483647`) (`"abc"`, `"-1"`, `"1.5"`, `"1; DROP TABLE"`, `"2147483648"`, `"9999999999"`, vacío), **Cuando** se ejecuta `producto(id)`, **Entonces** falla con `BAD_USER_INPUT` sin consultar la base de datos ni reflejar el valor recibido.
 - **CA-9:** **Dado** un usuario **anónimo** (sin cookie `sid`), **Cuando** ejecuta `productos` y `producto`, **Entonces** ambas operaciones responden normalmente (catálogo público) por `POST /graphql` con HTTP 200.
 
 ## 4. Casos de Error Esperados
 
 | Escenario | `extensions.code` | Mensaje en castellano |
 |---|---|---|
+| `filtro.tipo` fuera del enum | `BAD_USER_INPUT` | `"El tipo de producto no es válido."` |
 | `filtro.precioMax` negativo, no entero o mayor a 1.000.000 | `BAD_USER_INPUT` | `"El precio máximo debe ser un entero entre 0 y 1000000."` |
 | `filtro.texto` vacío/sólo espacios o de más de 100 caracteres | `BAD_USER_INPUT` | `"El texto de búsqueda debe tener entre 1 y 100 caracteres."` |
 | `filtro.origen` vacío/sólo espacios o de más de 100 caracteres | `BAD_USER_INPUT` | `"El origen debe tener entre 1 y 100 caracteres."` |
-| `producto(id)` con `id` que no es entero positivo | `BAD_USER_INPUT` | `"El identificador del producto no es válido."` |
+| `producto(id)` con `id` que no es entero positivo o supera `2147483647` | `BAD_USER_INPUT` | `"El identificador del producto no es válido."` |
 | `producto(id)` inexistente o inactivo | *(sin error, devuelve `null`)* | — |
 | Falla inesperada de base de datos | `INTERNAL_SERVER_ERROR` | `"Ocurrió un error interno."` |
 
