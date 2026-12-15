@@ -7,6 +7,12 @@ export interface FiltrosCatalogo {
   tipo?: string;
   variedad?: string;
   q?: string;
+  /** GraphQL: igualdad exacta sobre `variedad`. */
+  origen?: string;
+  /** GraphQL: búsqueda literal (sin distinguir mayúsculas) en nombre y descripción. */
+  texto?: string;
+  /** GraphQL: tope sobre el precio calculado por `calcularPrecio()`. */
+  precioMax?: number;
 }
 
 /** Datos que manda el panel de administración al crear o editar. */
@@ -31,11 +37,11 @@ type Id = number | string;
  * -----------------------------------------------------------------------------
  */
 
-/** Lista productos aplicando los filtros del menú. */
+/** Lista productos activos aplicando los filtros del menú (REST y GraphQL). */
 export async function listar(
     filtros: FiltrosCatalogo = {}
   ): Promise<ProductoConPrecio[]> {
-    const { tipo, variedad, q } = filtros;
+    const { tipo, variedad, q, origen, texto, precioMax } = filtros;
 
     let sql = 'SELECT * FROM productos WHERE activo = true';
     const params: string[] = [];
@@ -50,8 +56,18 @@ export async function listar(
       sql += ` AND variedad = $${params.length}`;
     }
 
+    if (origen !== undefined) {
+      params.push(origen);
+      sql += ` AND variedad = $${params.length}`;
+    }
+
     if (q) {
       params.push(`%${q}%`);
+      sql += ` AND (nombre ILIKE $${params.length} OR descripcion ILIKE $${params.length})`;
+    }
+
+    if (texto !== undefined) {
+      params.push(`%${texto}%`);
       sql += ` AND (nombre ILIKE $${params.length} OR descripcion ILIKE $${params.length})`;
     }
 
@@ -59,10 +75,36 @@ export async function listar(
 
     const { rows } = await db.query<Producto>(sql, params);
 
-    return rows.map((p) => ({
-      ...p,
-      precio: calcularPrecio(p),
-  }));
+    return rows
+      .filter((p) => texto === undefined || contieneLiteral(p, texto))
+      .map((p) => ({ ...p, precio: calcularPrecio(p) }))
+      .filter((p) => typeof precioMax !== 'number' || p.precio <= precioMax);
+}
+
+/**
+ * El patrón ILIKE amplía la búsqueda si el usuario escribe `%` o `_`; este
+ * refinamiento exige coincidencia literal sin depender de `ESCAPE`, que
+ * pg-mem no soporta, para que el comportamiento sea idéntico en test y en
+ * PostgreSQL real.
+ */
+function contieneLiteral(producto: Producto, texto: string): boolean {
+  const aguja = texto.toLowerCase();
+  return (
+    producto.nombre.toLowerCase().includes(aguja) ||
+    (producto.descripcion ?? '').toLowerCase().includes(aguja)
+  );
+}
+
+/** Obtiene un producto activo por id (catálogo público de GraphQL). */
+export async function obtenerActivo(id: number): Promise<ProductoConPrecio | null> {
+  const { rows } = await db.query<Producto>(
+    'SELECT * FROM productos WHERE id = $1 AND activo = true',
+    [id]
+  );
+
+  if (!rows[0]) return null;
+
+  return { ...rows[0], precio: calcularPrecio(rows[0]) };
 }
 /** Obtiene un producto por id. */
 export async function obtener(
