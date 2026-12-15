@@ -8,6 +8,7 @@ import { mapearRolAGraphQL, usuarioResolvers } from './usuario.resolvers';
 export { mapearRolAGraphQL };
 
 export const resolversBase: Resolvers<ContextoGraphQL> = {
+  Producto: productoResolvers.Producto,
   Query: {
     ...usuarioResolvers.Query,
     ...productoResolvers.Query,

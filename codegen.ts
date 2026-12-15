@@ -7,6 +7,9 @@ const config: CodegenConfig = {
       plugins: ['typescript', 'typescript-resolvers'],
       config: {
         contextType: '../contexto#ContextoGraphQL',
+        mappers: {
+          Producto: '../../tipos#ProductoConPrecio',
+        },
         defaultScalarType: 'unknown',
         enumsAsTypes: true,
         useIndexSignature: false,

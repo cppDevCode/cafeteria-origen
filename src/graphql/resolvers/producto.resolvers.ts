@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { listar, obtenerActivo } from '../../services/catalogo.service';
+import { listar, obtenerActivo, obtenerVariedad, type VariedadProducto } from '../../services/catalogo.service';
 import type { ProductoConPrecio, TipoProducto as TipoDominio } from '../../tipos';
 import type { ContextoGraphQL } from '../contexto';
 import { validarConZod } from '../errores';
-import type { Producto as ProductoGraphQL, Resolvers, TipoProducto as TipoGraphQL } from '../generated/types';
+import type { Resolvers, TipoProducto as TipoGraphQL } from '../generated/types';
 
 /** Máximo de `INTEGER` de PostgreSQL: un id mayor provocaría un error interno en vez de BAD_USER_INPUT. */
 export const MAX_ID_POSTGRES = 2147483647;
@@ -62,17 +62,25 @@ export const esquemaIdProducto = z
   .regex(/^[1-9][0-9]{0,9}$/, MENSAJE_ID_PRODUCTO)
   .refine((valor) => Number(valor) <= MAX_ID_POSTGRES, MENSAJE_ID_PRODUCTO);
 
-// tamanio, gramosCafe y variedad se resuelven en la especificación 009.
-export function aProductoGraphQL(fila: ProductoConPrecio): ProductoGraphQL {
-  return {
-    id: String(fila.id),
-    nombre: fila.nombre,
-    tipo: tipoDominioAGraphQL(fila.tipo),
-    precio: fila.precio,
-    tamanio: null,
-    gramosCafe: null,
-    variedad: null,
-  };
+export function tipoDeProducto(producto: ProductoConPrecio): TipoGraphQL {
+  return tipoDominioAGraphQL(producto.tipo);
+}
+
+// El precio ya viene calculado por calcularPrecio() en el servicio: el resolver no lo recalcula.
+export function precioDeProducto(producto: ProductoConPrecio): number {
+  return producto.precio;
+}
+
+export function tamanioDeProducto(producto: ProductoConPrecio): string | null {
+  return producto.tamano;
+}
+
+export function gramosCafeDeProducto(producto: ProductoConPrecio): number | null {
+  return producto.gramos;
+}
+
+export function variedadDeProducto(producto: ProductoConPrecio): VariedadProducto | null {
+  return obtenerVariedad(producto.variedad);
 }
 
 export const productoResolvers: Resolvers<ContextoGraphQL> = {
@@ -85,12 +93,18 @@ export const productoResolvers: Resolvers<ContextoGraphQL> = {
         ...(filtro.texto != null ? { texto: filtro.texto } : {}),
         ...(filtro.precioMax != null ? { precioMax: filtro.precioMax } : {}),
       });
-      return productos.map(aProductoGraphQL);
+      return productos;
     },
     producto: async (_parent, args) => {
       const id = Number(validarConZod(esquemaIdProducto, args.id));
-      const producto = await obtenerActivo(id);
-      return producto ? aProductoGraphQL(producto) : null;
+      return obtenerActivo(id);
     },
+  },
+  Producto: {
+    tipo: tipoDeProducto,
+    precio: precioDeProducto,
+    tamanio: tamanioDeProducto,
+    gramosCafe: gramosCafeDeProducto,
+    variedad: variedadDeProducto,
   },
 };

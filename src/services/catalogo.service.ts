@@ -1,5 +1,5 @@
 import * as db from '../db';
-import { calcularPrecio } from '../catalogo';
+import { NOTAS_ORIGEN, calcularPrecio } from '../catalogo';
 import type { DatosProducto, Producto, ProductoConPrecio } from '../tipos';
 
 /** Filtros del menú, tal como llegan en la query string. */
@@ -93,6 +93,25 @@ function contieneLiteral(producto: Producto, texto: string): boolean {
     producto.nombre.toLowerCase().includes(aguja) ||
     (producto.descripcion ?? '').toLowerCase().includes(aguja)
   );
+}
+
+export interface VariedadProducto {
+  readonly nombre: string;
+  readonly descripcion: string;
+}
+
+function esVariedadConocida(valor: string): valor is keyof typeof NOTAS_ORIGEN {
+  return Object.hasOwn(NOTAS_ORIGEN, valor);
+}
+
+/**
+ * Origen del café con sus notas de cata del dominio. Devuelve `null` si el
+ * producto no tiene origen o si el dato de la base no es un origen conocido,
+ * para no convertir una inconsistencia de datos en un error interno.
+ */
+export function obtenerVariedad(variedad: string | null): VariedadProducto | null {
+  if (variedad === null || !esVariedadConocida(variedad)) return null;
+  return { nombre: variedad, descripcion: NOTAS_ORIGEN[variedad] };
 }
 
 /** Obtiene un producto activo por id (catálogo público de GraphQL). */
