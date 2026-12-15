@@ -60,7 +60,8 @@ export function crearServidorApollo(
     introspection: !enProduccion,
     validationRules: [limiteDeAlias(MAX_ALIAS_POR_OPERACION)],
     plugins: enProduccion ? [ApolloServerPluginLandingPageDisabled()] : [],
-    formatError: formatearErrorGraphQL,
+    formatError: (formattedError, error) =>
+      formatearErrorGraphQL(formattedError, error, enProduccion ? 'production' : 'development'),
   });
 }
 
