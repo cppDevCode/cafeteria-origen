@@ -27,6 +27,22 @@ export const MAX_ALIAS_POR_OPERACION = 5;
 export const MENSAJE_LIMITE_ALIAS = 'La operación supera el máximo permitido de 5 alias.';
 export const MENSAJE_INTROSPECCION_DESHABILITADA =
   'La introspección del esquema está deshabilitada en producción.';
+export const CABECERAS_PREFLIGHT_CSRF: readonly string[] = [
+  'apollo-require-preflight',
+  'x-apollo-operation-name',
+];
+export const MENSAJE_BATCHING_DESHABILITADO =
+  'El envío de operaciones en lote (batching HTTP) está deshabilitado.';
+export const MENSAJE_CSRF_BLOQUEADO =
+  'Operación bloqueada por protección anti-CSRF. Utilizá Content-Type: application/json o una cabecera de preflight permitida.';
+export const MENSAJE_CONTENIDO_JSON_REQUERIDO =
+  'Las peticiones POST a /graphql requieren Content-Type: application/json.';
+
+const CONTENT_TYPES_SIMPLES_SIN_PREFLIGHT: ReadonlySet<string> = new Set([
+  'text/plain',
+  'application/x-www-form-urlencoded',
+  'multipart/form-data',
+]);
 
 const CODIGOS_CONTROLADOS: ReadonlySet<string> = new Set([
   'BAD_USER_INPUT',
@@ -82,6 +98,130 @@ export function rechazarMutacionesPorGet(
       errors: [
         {
           message: 'Las mutaciones solo se aceptan mediante POST /graphql.',
+          extensions: { code: 'BAD_USER_INPUT' },
+        },
+      ],
+    });
+    return;
+  }
+
+  next();
+}
+
+/**
+ * Extrae y normaliza la esencia MIME de una cabecera `Content-Type`
+ * descartando parámetros opcionales como `; charset=utf-8`.
+ */
+export function extraerEsenciaMime(contentType?: string): string | null {
+  if (typeof contentType !== 'string') {
+    return null;
+  }
+  const esencia = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return esencia.length > 0 ? esencia : null;
+}
+
+/**
+ * Comprueba si existen cabeceras personalizadas no simples exigidas por la
+ * protección anti-CSRF de Apollo (`Apollo-Require-Preflight` o `X-Apollo-Operation-Name`).
+ */
+export function tieneCabeceraPreflightCsrf(
+  headers: Readonly<Record<string, string | string[] | undefined>>
+): boolean {
+  for (const [nombre, valor] of Object.entries(headers)) {
+    if (!CABECERAS_PREFLIGHT_CSRF.includes(nombre.toLowerCase())) {
+      continue;
+    }
+    if (typeof valor === 'string' && valor.trim().length > 0) {
+      return true;
+    }
+    if (Array.isArray(valor) && valor.some((item) => item.trim().length > 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Determina si un `Content-Type` corresponde a un tipo simple capaz de enviarse
+ * sin preflight CORS desde navegadores (Falla #8 TP4).
+ */
+export function esContentTypeSimpleSinPreflight(contentType?: string): boolean {
+  const esencia = extraerEsenciaMime(contentType);
+  return esencia === null || CONTENT_TYPES_SIMPLES_SIN_PREFLIGHT.has(esencia);
+}
+
+function esContentTypeJson(contentType?: string): boolean {
+  const esencia = extraerEsenciaMime(contentType);
+  if (esencia === null) {
+    return false;
+  }
+  return (
+    esencia === 'application/json' ||
+    (esencia.startsWith('application/') && esencia.endsWith('+json'))
+  );
+}
+
+/**
+ * Middleware anti-CSRF previo a `express.json()` en `POST /graphql`: bloquea
+ * peticiones simples sin preflight y evita HTTP 500 de Apollo ante cuerpos no JSON.
+ */
+export function protegerCsrfGraphQL(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  if (req.method.toUpperCase() !== 'POST') {
+    next();
+    return;
+  }
+
+  const rawContentType = req.headers['content-type'];
+  const contentType = Array.isArray(rawContentType) ? rawContentType[0] : rawContentType;
+
+  if (esContentTypeSimpleSinPreflight(contentType) && !tieneCabeceraPreflightCsrf(req.headers)) {
+    res.status(400).json({
+      data: null,
+      errors: [
+        {
+          message: MENSAJE_CSRF_BLOQUEADO,
+          extensions: { code: 'BAD_REQUEST' },
+        },
+      ],
+    });
+    return;
+  }
+
+  if (!esContentTypeJson(contentType)) {
+    res.status(400).json({
+      data: null,
+      errors: [
+        {
+          message: MENSAJE_CONTENIDO_JSON_REQUERIDO,
+          extensions: { code: 'BAD_REQUEST' },
+        },
+      ],
+    });
+    return;
+  }
+
+  next();
+}
+
+/**
+ * Rechaza operaciones GraphQL enviadas en lote mediante arreglos JSON (Falla #29)
+ * antes de construir el contexto o ejecutar resolvers.
+ */
+export function rechazarBatchingHttp(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  if (req.method.toUpperCase() === 'POST' && Array.isArray(req.body)) {
+    res.status(400).json({
+      data: null,
+      errors: [
+        {
+          message: MENSAJE_BATCHING_DESHABILITADO,
           extensions: { code: 'BAD_USER_INPUT' },
         },
       ],
@@ -179,6 +319,27 @@ export function formatearErrorGraphQL(
       ...(formattedError.locations ? { locations: formattedError.locations } : {}),
       ...(formattedError.path ? { path: formattedError.path } : {}),
       extensions: { code: 'GRAPHQL_VALIDATION_FAILED' },
+    };
+  }
+
+  if (
+    formattedError.message === 'Operation batching disabled.' ||
+    formattedError.message === 'No operations found in request.'
+  ) {
+    return {
+      message: MENSAJE_BATCHING_DESHABILITADO,
+      ...(formattedError.locations ? { locations: formattedError.locations } : {}),
+      ...(formattedError.path ? { path: formattedError.path } : {}),
+      extensions: { code: 'BAD_USER_INPUT' },
+    };
+  }
+
+  if (formattedError.message.includes('Cross-Site Request Forgery (CSRF)')) {
+    return {
+      message: MENSAJE_CSRF_BLOQUEADO,
+      ...(formattedError.locations ? { locations: formattedError.locations } : {}),
+      ...(formattedError.path ? { path: formattedError.path } : {}),
+      extensions: { code: 'BAD_REQUEST' },
     };
   }
 
