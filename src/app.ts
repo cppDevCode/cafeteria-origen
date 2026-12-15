@@ -2,7 +2,11 @@ import path from 'path';
 import express from 'express';
 import helmet from 'helmet';
 import config from './config';
-import { rechazarMutacionesPorGet } from './graphql/seguridad';
+import {
+  protegerCsrfGraphQL,
+  rechazarBatchingHttp,
+  rechazarMutacionesPorGet,
+} from './graphql/seguridad';
 import { crearMiddlewareGraphQL } from './graphql/servidor';
 import { validarCsrf, obtenerTokenCsrf } from './middleware/csrf';
 import { rutaNoEncontrada, manejadorErrores } from './middleware/errores';
@@ -43,7 +47,9 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use(
   '/graphql',
   rechazarMutacionesPorGet,
+  protegerCsrfGraphQL,
   express.json({ limit: '100kb' }),
+  rechazarBatchingHttp,
   crearMiddlewareGraphQL()
 );
 

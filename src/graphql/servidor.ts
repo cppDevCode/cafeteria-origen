@@ -42,8 +42,9 @@ function combinarResolvers(
 
 /**
  * Crea una instancia de Apollo Server 4 con el contrato SDL como única fuente
- * de verdad, prevención CSRF activa, formateo seguro de errores y bloqueo de
- * introspección + Sandbox cuando el entorno es producción (Falla #25).
+ * de verdad, prevención CSRF activa, batching HTTP deshabilitado (Falla #29),
+ * formateo seguro de errores y bloqueo de introspección + Sandbox cuando el
+ * entorno es producción (Falla #25).
  */
 export function crearServidorApollo(
   resolversExtra?: Resolvers<ContextoGraphQL>,
@@ -54,6 +55,7 @@ export function crearServidorApollo(
   return new ApolloServer<ContextoGraphQL>({
     typeDefs,
     resolvers: combinarResolvers(resolversBase, resolversExtra),
+    allowBatchedHttpRequests: false,
     csrfPrevention: true,
     introspection: !enProduccion,
     validationRules: [limiteDeAlias(MAX_ALIAS_POR_OPERACION)],
