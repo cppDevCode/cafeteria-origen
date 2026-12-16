@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { obtener as obtenerProducto } from '../../services/catalogo.service';
 import {
   MAX_CANTIDAD_ITEM,
   MAX_ID_POSTGRES,
@@ -17,8 +16,6 @@ import {
   crearPedido,
   estadoDominioAGraphQL,
   listarPedidos,
-  obtenerItemsPorPedido,
-  obtenerMesaPorId,
   obtenerPedidoPorId,
 } from '../../services/pedidos.service';
 import type { Pedido, PedidoItem } from '../../tipos';
@@ -189,16 +186,18 @@ export const pedidoResolvers: Resolvers<ContextoGraphQL> = {
     estado: (pedido: Pedido) => estadoDominioAGraphQL(pedido.estado),
     total: totalDePedido,
     creadoEn: creadoEnDePedido,
-    mesa: async (pedido: Pedido) =>
-      pedido.mesa_id == null ? null : obtenerMesaPorId(pedido.mesa_id),
-    items: async (pedido: Pedido) => obtenerItemsPorPedido(pedido.id),
+    mesa: async (pedido: Pedido, _args, context) =>
+      pedido.mesa_id == null ? null : context.loaders.mesaPorId.load(pedido.mesa_id),
+    items: async (pedido: Pedido, _args, context) => [
+      ...(await context.loaders.itemsPorPedidoId.load(pedido.id)),
+    ],
   },
   ItemPedido: {
     cantidad: (item: PedidoItem) => item.cantidad,
     subtotal: subtotalDeItem,
-    // Se usa `obtener` (no `obtenerActivo`) para no romper pedidos históricos si un producto se desactiva luego.
-    producto: async (item: PedidoItem) => {
-      const producto = await obtenerProducto(item.producto_id);
+    // El loader usa `obtenerProductosPorIds` (sin filtrar `activo = true`) para no romper pedidos históricos.
+    producto: async (item: PedidoItem, _args, context) => {
+      const producto = await context.loaders.productoPorId.load(item.producto_id);
       if (!producto) {
         throw new Error('Producto de ítem no encontrado.');
       }
