@@ -1,7 +1,32 @@
 import * as db from '../db';
 import { calcularPrecio } from '../catalogo';
-import type { Pedido, PedidoConItems, PedidoItem, Producto } from '../tipos';
+import { obtenerActivo } from './catalogo.service';
+import type { Mesa, Pedido, PedidoConItems, PedidoItem, Producto } from '../tipos';
 import { esEnteroEnRango, esTextoValido, esIdValido, ErrorValidacion } from '../validacion';
+
+export const MAX_ID_POSTGRES = 2147483647;
+export const MIN_ITEMS_PEDIDO = 1;
+export const MAX_ITEMS_PEDIDO = 20;
+export const MIN_CANTIDAD_ITEM = 1;
+export const MAX_CANTIDAD_ITEM = 20;
+
+export const MENSAJE_MESA_ID_INVALIDO =
+  'El identificador de la mesa debe ser un entero positivo.';
+export const MENSAJE_ITEMS_CANTIDAD_LISTA =
+  'El pedido debe incluir entre 1 y 20 ítems.';
+export const MENSAJE_PRODUCTO_ID_INVALIDO =
+  'El identificador del producto no es válido.';
+export const MENSAJE_CANTIDAD_ITEM_INVALIDA =
+  'La cantidad de cada ítem debe ser un entero entre 1 y 20.';
+export const MENSAJE_MESA_NO_ENCONTRADA = 'La mesa indicada no existe.';
+export const MENSAJE_PRODUCTO_NO_DISPONIBLE =
+  'Uno de los productos indicados no existe o no está disponible.';
+
+/** Entrada tipada para la mutación GraphQL `crearPedido`. */
+export interface EntradaPedidoGraphQL {
+  readonly mesaId: number | null;
+  readonly items: readonly ItemPedido[];
+}
 
 /** Un renglón del pedido, tal como llega en el cuerpo de la petición. */
 export interface ItemPedido {
@@ -213,4 +238,113 @@ export async function cambiarEstado(
   );
 
   return rows[0] || null;
+}
+
+function esEnteroPostgresPositivo(valor: unknown): valor is number {
+  return (
+    typeof valor === 'number' &&
+    Number.isInteger(valor) &&
+    valor >= 1 &&
+    valor <= MAX_ID_POSTGRES
+  );
+}
+
+/** Obtiene una mesa por su identificador. */
+export async function obtenerMesaPorId(id: number): Promise<Mesa | null> {
+  const { rows } = await db.query<Mesa>(
+    'SELECT id, numero FROM mesas WHERE id = $1',
+    [id]
+  );
+  return rows[0] ?? null;
+}
+
+/** Obtiene los ítems de un pedido en orden de creación. */
+export async function obtenerItemsPorPedido(pedidoId: number): Promise<PedidoItem[]> {
+  const { rows } = await db.query<PedidoItem>(
+    `SELECT pi.*, pr.nombre AS producto_nombre
+       FROM pedido_items pi
+       JOIN productos pr ON pr.id = pi.producto_id
+      WHERE pi.pedido_id = $1
+      ORDER BY pi.id ASC`,
+    [pedidoId]
+  );
+  return rows;
+}
+
+/**
+ * Crea un pedido desde GraphQL en estado `pendiente`, validando mesa (si se
+ * informa) y existencia/actividad de todos los productos antes de escribir,
+ * calculando precios exclusivamente mediante `calcularPrecio()`.
+ */
+export async function crearPedido(entrada: EntradaPedidoGraphQL): Promise<Pedido> {
+  if (
+    !Array.isArray(entrada.items) ||
+    entrada.items.length < MIN_ITEMS_PEDIDO ||
+    entrada.items.length > MAX_ITEMS_PEDIDO
+  ) {
+    throw new ErrorValidacion(MENSAJE_ITEMS_CANTIDAD_LISTA);
+  }
+
+  for (const item of entrada.items) {
+    if (!item || !esEnteroPostgresPositivo(item.productoId)) {
+      throw new ErrorValidacion(MENSAJE_PRODUCTO_ID_INVALIDO);
+    }
+    if (!esEnteroEnRango(item.cantidad, MIN_CANTIDAD_ITEM, MAX_CANTIDAD_ITEM)) {
+      throw new ErrorValidacion(MENSAJE_CANTIDAD_ITEM_INVALIDA);
+    }
+  }
+
+  let mesa: Mesa | null = null;
+  if (entrada.mesaId !== null) {
+    if (!esEnteroPostgresPositivo(entrada.mesaId)) {
+      throw new ErrorValidacion(MENSAJE_MESA_ID_INVALIDO);
+    }
+    mesa = await obtenerMesaPorId(entrada.mesaId);
+    if (!mesa) {
+      throw new ErrorValidacion(MENSAJE_MESA_NO_ENCONTRADA);
+    }
+  }
+
+  const filas: {
+    readonly productoId: number;
+    readonly cantidad: number;
+    readonly precioUnitario: number;
+  }[] = [];
+
+  for (const item of entrada.items) {
+    // obtenerActivo() filtra activo = true y calcula el precio exclusivamente vía calcularPrecio().
+    const producto = await obtenerActivo(item.productoId);
+    if (!producto) {
+      throw new ErrorValidacion(MENSAJE_PRODUCTO_NO_DISPONIBLE);
+    }
+    filas.push({
+      productoId: producto.id,
+      cantidad: item.cantidad,
+      precioUnitario: producto.precio,
+    });
+  }
+
+  const total = filas.reduce(
+    (acc, fila) => acc + fila.precioUnitario * fila.cantidad,
+    0
+  );
+
+  const { rows } = await db.query<Pedido>(
+    `INSERT INTO pedidos (mesa, mesa_id, cliente, estado, total)
+     VALUES ($1, $2, NULL, 'pendiente', $3)
+     RETURNING *`,
+    [mesa ? String(mesa.numero) : null, mesa ? mesa.id : null, total]
+  );
+
+  const pedido = rows[0];
+
+  for (const fila of filas) {
+    await db.query(
+      `INSERT INTO pedido_items (pedido_id, producto_id, cantidad, precio_unitario)
+       VALUES ($1, $2, $3, $4)`,
+      [pedido.id, fila.productoId, fila.cantidad, fila.precioUnitario]
+    );
+  }
+
+  return pedido;
 }

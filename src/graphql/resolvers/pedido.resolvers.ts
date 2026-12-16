@@ -1,0 +1,133 @@
+import { z } from 'zod';
+import { obtener as obtenerProducto } from '../../services/catalogo.service';
+import {
+  MAX_CANTIDAD_ITEM,
+  MAX_ID_POSTGRES,
+  MAX_ITEMS_PEDIDO,
+  MENSAJE_CANTIDAD_ITEM_INVALIDA,
+  MENSAJE_ITEMS_CANTIDAD_LISTA,
+  MENSAJE_MESA_ID_INVALIDO,
+  MENSAJE_PRODUCTO_ID_INVALIDO,
+  MIN_CANTIDAD_ITEM,
+  MIN_ITEMS_PEDIDO,
+  crearPedido,
+  obtenerItemsPorPedido,
+  obtenerMesaPorId,
+} from '../../services/pedidos.service';
+import type { Pedido, PedidoItem } from '../../tipos';
+import { ErrorValidacion } from '../../validacion';
+import type { ContextoGraphQL } from '../contexto';
+import { errorEntradaInvalida, validarConZod } from '../errores';
+import type { EstadoPedido, Resolvers } from '../generated/types';
+
+export const MENSAJE_INPUT_INVALIDO = 'Los datos del pedido no son válidos.';
+
+export const esquemaIdMesa = z
+  .number({ invalid_type_error: MENSAJE_MESA_ID_INVALIDO })
+  .int(MENSAJE_MESA_ID_INVALIDO)
+  .min(1, MENSAJE_MESA_ID_INVALIDO)
+  .max(MAX_ID_POSTGRES, MENSAJE_MESA_ID_INVALIDO);
+
+/** Se mantiene como texto (entrada == salida) y se convierte con `Number()` en el resolver. */
+export const esquemaIdProductoPedido = z
+  .string({ invalid_type_error: MENSAJE_PRODUCTO_ID_INVALIDO })
+  .regex(/^[1-9][0-9]{0,9}$/, MENSAJE_PRODUCTO_ID_INVALIDO)
+  .refine((valor) => Number(valor) <= MAX_ID_POSTGRES, MENSAJE_PRODUCTO_ID_INVALIDO);
+
+export const esquemaCantidadItem = z
+  .number({ invalid_type_error: MENSAJE_CANTIDAD_ITEM_INVALIDA })
+  .int(MENSAJE_CANTIDAD_ITEM_INVALIDA)
+  .min(MIN_CANTIDAD_ITEM, MENSAJE_CANTIDAD_ITEM_INVALIDA)
+  .max(MAX_CANTIDAD_ITEM, MENSAJE_CANTIDAD_ITEM_INVALIDA);
+
+export const esquemaItemPedido = z
+  .object(
+    {
+      productoId: esquemaIdProductoPedido,
+      cantidad: esquemaCantidadItem,
+    },
+    { invalid_type_error: MENSAJE_INPUT_INVALIDO }
+  )
+  .strict(MENSAJE_INPUT_INVALIDO);
+
+export const esquemaNuevoPedido = z
+  .object(
+    {
+      mesaId: esquemaIdMesa.nullish(),
+      items: z
+        .array(esquemaItemPedido, { invalid_type_error: MENSAJE_ITEMS_CANTIDAD_LISTA })
+        .min(MIN_ITEMS_PEDIDO, MENSAJE_ITEMS_CANTIDAD_LISTA)
+        .max(MAX_ITEMS_PEDIDO, MENSAJE_ITEMS_CANTIDAD_LISTA),
+    },
+    { invalid_type_error: MENSAJE_INPUT_INVALIDO }
+  )
+  .strict(MENSAJE_INPUT_INVALIDO);
+
+const ESTADO_DOMINIO_A_GRAPHQL: Readonly<Record<string, EstadoPedido>> = {
+  pendiente: 'PENDIENTE',
+  abierto: 'PENDIENTE',
+  PENDIENTE: 'PENDIENTE',
+  en_preparacion: 'EN_PREPARACION',
+  preparando: 'EN_PREPARACION',
+  EN_PREPARACION: 'EN_PREPARACION',
+  listo: 'LISTO',
+  LISTO: 'LISTO',
+  entregado: 'ENTREGADO',
+  ENTREGADO: 'ENTREGADO',
+  cancelado: 'CANCELADO',
+  CANCELADO: 'CANCELADO',
+};
+
+export function estadoDominioAGraphQL(estado: string): EstadoPedido {
+  if (Object.hasOwn(ESTADO_DOMINIO_A_GRAPHQL, estado)) {
+    return ESTADO_DOMINIO_A_GRAPHQL[estado];
+  }
+  throw new Error('Estado de pedido desconocido en la base de datos.');
+}
+
+function aIso8601(fecha: Date | string): string {
+  return fecha instanceof Date ? fecha.toISOString() : new Date(fecha).toISOString();
+}
+
+export const pedidoResolvers: Resolvers<ContextoGraphQL> = {
+  Mutation: {
+    crearPedido: async (_parent, args) => {
+      const entrada = validarConZod(esquemaNuevoPedido, args.input);
+      try {
+        return await crearPedido({
+          mesaId: entrada.mesaId ?? null,
+          items: entrada.items.map((item) => ({
+            productoId: Number(item.productoId),
+            cantidad: item.cantidad,
+          })),
+        });
+      } catch (err: unknown) {
+        if (err instanceof ErrorValidacion) {
+          throw errorEntradaInvalida(err.message);
+        }
+        throw err;
+      }
+    },
+  },
+  Pedido: {
+    id: (pedido: Pedido) => String(pedido.id),
+    estado: (pedido: Pedido) => estadoDominioAGraphQL(pedido.estado),
+    total: (pedido: Pedido) => Number(pedido.total),
+    creadoEn: (pedido: Pedido) => aIso8601(pedido.creado_en),
+    mesa: async (pedido: Pedido) =>
+      pedido.mesa_id == null ? null : obtenerMesaPorId(pedido.mesa_id),
+    items: async (pedido: Pedido) => obtenerItemsPorPedido(pedido.id),
+  },
+  ItemPedido: {
+    cantidad: (item: PedidoItem) => item.cantidad,
+    subtotal: (item: PedidoItem) => Number(item.precio_unitario) * item.cantidad,
+    // Se usa `obtener` (no `obtenerActivo`) para no romper pedidos históricos si un producto se desactiva luego.
+    producto: async (item: PedidoItem) => {
+      const producto = await obtenerProducto(item.producto_id);
+      if (!producto) {
+        throw new Error('Producto de ítem no encontrado.');
+      }
+      return producto;
+    },
+  },
+};
