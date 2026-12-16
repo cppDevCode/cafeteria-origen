@@ -28,12 +28,13 @@ import {
   validarConZod,
 } from '../errores';
 import type { Resolvers } from '../generated/types';
+import { esquemaLimiteListado, LIMITE_LISTADO_DEFECTO } from '../seguridad';
 
 export { estadoDominioAGraphQL };
 
 export const MENSAJE_INPUT_INVALIDO = 'Los datos del pedido no son válidos.';
 
-const ROLES_VER_COLA = ['barista', 'mozo', 'admin'] as const;
+export const ROLES_VER_COLA = ['barista', 'mozo', 'admin'] as const;
 const ROLES_CAMBIAR_ESTADO = ['barista', 'admin'] as const;
 
 export const esquemaIdMesa = z
@@ -93,6 +94,7 @@ export const esquemaFiltroPedidos = z
     {
       mesaId: esquemaIdMesa.nullish(),
       estado: esquemaEstadoPedido.nullish(),
+      limit: esquemaLimiteListado,
     },
     { invalid_type_error: MENSAJE_INPUT_INVALIDO }
   )
@@ -137,6 +139,7 @@ export const pedidoResolvers: Resolvers<ContextoGraphQL> = {
         return await listarPedidos({
           mesaId: filtro.mesaId ?? null,
           estado: filtro.estado ?? null,
+          limit: filtro.limit ?? LIMITE_LISTADO_DEFECTO,
         });
       } catch (err: unknown) {
         if (err instanceof ErrorValidacion) {
