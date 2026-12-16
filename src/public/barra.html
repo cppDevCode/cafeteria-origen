@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cola de la barra — Cafetería Origen</title>
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#9749;</text></svg>">
+</head>
+<body class="admin-body">
+
+<header class="site-header admin-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark">O</span>
+      <span class="brand-text">
+        <strong>Origen</strong>
+        <small>cola de la barra</small>
+      </span>
+    </a>
+    <nav class="nav">
+      <a href="/">Inicio</a>
+      <a href="/barra.html">Barra</a>
+      <a href="/admin.html" class="nav-admin">Panel</a>
+    </nav>
+  </div>
+</header>
+
+<main class="admin-main">
+  <div class="wrap">
+
+    <!-- ============ LOGIN BARRA ============ -->
+    <section class="card login-card" id="vista-login" hidden>
+      <h1>Iniciar sesión</h1>
+      <p class="muted">Ingresá con una cuenta de barista o administración para ver la cola.</p>
+      <form id="form-login-barra" novalidate>
+        <label class="field">
+          <span>Usuario</span>
+          <input type="text" id="login-usuario" name="usuario" required placeholder="barista">
+        </label>
+        <label class="field">
+          <span>Contraseña</span>
+          <input type="password" id="login-password" name="contrasena" required placeholder="••••••••">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+        <p class="form-feedback" id="login-feedback"></p>
+      </form>
+    </section>
+
+    <!-- ============ SIN PERMISOS ============ -->
+    <section class="card login-card" id="vista-sin-permisos" hidden>
+      <h1>Acceso restringido</h1>
+      <p class="muted" id="mensaje-sin-permisos">
+        No tenés permisos para ver la cola de la barra.
+      </p>
+      <button type="button" class="btn btn-ghost btn-block" id="btn-logout-sin-permiso">
+        Cerrar sesión
+      </button>
+    </section>
+
+    <!-- ============ COLA DE LA BARRA ============ -->
+    <section id="vista-barra" hidden>
+      <div class="panel-head">
+        <div>
+          <h1>Cola de la barra</h1>
+          <p class="muted small" id="barra-usuario"></p>
+        </div>
+        <div class="panel-actions">
+          <span class="badge" id="estado-refresco">Actualización cada 10 s</span>
+          <button type="button" class="btn btn-ghost" id="btn-refrescar">Actualizar</button>
+          <button type="button" class="btn btn-ghost" id="btn-logout">Cerrar sesión</button>
+        </div>
+      </div>
+
+      <p class="form-feedback" id="barra-feedback"></p>
+
+      <div class="barra-grid">
+        <section class="card barra-col" aria-labelledby="titulo-pendientes">
+          <div class="barra-col-head">
+            <h2 id="titulo-pendientes">Pendientes</h2>
+            <span class="badge badge-pendiente" id="contador-pendientes">0</span>
+          </div>
+          <div class="barra-list" id="lista-pendientes">
+            <p class="empty">Cargando pedidos pendientes…</p>
+          </div>
+        </section>
+
+        <section class="card barra-col" aria-labelledby="titulo-en-preparacion">
+          <div class="barra-col-head">
+            <h2 id="titulo-en-preparacion">En preparación</h2>
+            <span class="badge badge-en-preparacion" id="contador-en-preparacion">0</span>
+          </div>
+          <div class="barra-list" id="lista-en-preparacion">
+            <p class="empty">Cargando pedidos en preparación…</p>
+          </div>
+        </section>
+      </div>
+
+      <section class="card mt" id="seccion-listos" hidden aria-labelledby="titulo-listos">
+        <div class="barra-col-head">
+          <h2 id="titulo-listos">Listos recientemente</h2>
+        </div>
+        <div class="barra-list" id="lista-listos"></div>
+      </section>
+    </section>
+
+  </div>
+</main>
+
+<script type="module" src="/js/barra.js"></script>
+</body>
+</html>
