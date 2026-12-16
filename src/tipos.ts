@@ -63,10 +63,24 @@ export interface Sesion {
   csrfToken?: string;
 }
 
+/** Fila de la tabla `mesas`. */
+export interface Mesa {
+  id: number;
+  numero: number;
+}
+
+export type EstadoPedidoDominio =
+  | 'pendiente'
+  | 'en_preparacion'
+  | 'listo'
+  | 'entregado'
+  | 'cancelado';
+
 /** Fila de la tabla `pedidos`. */
 export interface Pedido {
   id: number;
   mesa: string | null;
+  mesa_id?: number | null;
   cliente: string | null;
   estado: string;
   total: Numerico;

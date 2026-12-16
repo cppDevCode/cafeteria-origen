@@ -17,6 +17,8 @@ interface UsuarioInicial {
  * Las contraseñas se almacenan hasheadas con bcryptjs y salt por usuario.
  */
 
+export const MESAS_INICIALES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
 export const USUARIOS_INICIALES: UsuarioInicial[] = [
   {
     username: 'admin',
@@ -80,6 +82,16 @@ export async function inicializarBase(): Promise<void> {
         producto.precio_por_gramo,
         producto.descripcion,
       ]
+    );
+  }
+
+  // --- Mesas ----------------------------------------------------------------
+  for (const numero of MESAS_INICIALES) {
+    await db.query(
+      `INSERT INTO mesas (numero)
+       VALUES ($1)
+       ON CONFLICT (numero) DO NOTHING`,
+      [numero]
     );
   }
 }
