@@ -63,7 +63,7 @@ Por ello:
        - `DELETE FROM usuarios`
   3. `sembrarEntornoTest()` en `src/services/test-entorno.service.ts`:
      - Inserta/actualiza los `5` usuarios de `USUARIOS_INICIALES` (hasheando con `bcrypt.hash(password, 12)`, `ON CONFLICT (username) DO UPDATE SET password = EXCLUDED.password, rol = EXCLUDED.rol, nombre = EXCLUDED.nombre`).
-     - Inserta/actualiza los `18` productos de `CATALOGO` (`ON CONFLICT (nombre) DO UPDATE SET tipo = EXCLUDED.tipo, variedad = EXCLUDED.variedad, tamano = EXCLUDED.tamano, gramos = EXCLUDED.gramos, precio_base = EXCLUDED.precio_base, precio_por_gramo = EXCLUDED.precio_por_gramo, descripcion = EXCLUDED.descripcion, activo = TRUE`).
+     - Inserta/actualiza los `20` productos de `CATALOGO` (`18` cafés y `2` pastelerías; `ON CONFLICT (nombre) DO UPDATE SET tipo = EXCLUDED.tipo, variedad = EXCLUDED.variedad, tamano = EXCLUDED.tamano, gramos = EXCLUDED.gramos, precio_base = EXCLUDED.precio_base, precio_por_gramo = EXCLUDED.precio_por_gramo, descripcion = EXCLUDED.descripcion, activo = TRUE`).
      - Inserta las `10` mesas con `id` explícito igual al número (`INSERT INTO mesas (id, numero) VALUES ($1, $2) ON CONFLICT (numero) DO NOTHING`, pasando `[numero, numero]` para `1..10`). Esto asegura determinismo exacto entre `<select id="pedido-mesa">` de `index.html` (`value="1".."10"`) y `mesas.id` tanto en `pg-mem` como en PostgreSQL real con `origen_app`, sin necesitar permisos DDL ni alterar secuencias.
 
 ---

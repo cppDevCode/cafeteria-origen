@@ -29,7 +29,7 @@ Tiene dos objetivos cohesivos e indispensables para la operación diaria de la b
    - **No modifica `src/graphql/schema.graphql`:** en `NODE_ENV === 'development'` y `NODE_ENV === 'production'`, `resetear` y `sembrar` **no existen en el esquema** ni aparecen en introspección.
    - Delega la persistencia en `src/services/test-entorno.service.ts` (resolvers delgados sin SQL directo):
      - `resetearEntornoTest()`: limpia `sesiones.clear()` (`src/middleware/sesion.ts`), reinicia el contador de fuerza bruta (`reiniciarRateLimitLogin()`), en `pg-mem` restaura el snapshot limpio (`restaurarBaseMemoria()` en `src/db.ts`), y en PostgreSQL real elimina filas en orden seguro de claves foráneas (`pedido_items` → `pedidos` → `comentarios` → `mesas` → `productos` → `usuarios`) usando únicamente permisos `DELETE` compatibles con `origen_app` (Falla #24, sin `TRUNCATE` ni `ALTER SEQUENCE`).
-     - `sembrarEntornoTest()`: siembra de forma idempotente y determinística `10` mesas con `id = numero` (`1..10`, manteniendo sincronía con `<select id="pedido-mesa">` de `index.html` tanto en `pg-mem` como en PostgreSQL real con `origen_app`), los `5` usuarios de `USUARIOS_INICIALES` (hasheados con `bcryptjs` costo 12 y restaurando `rol`/`nombre`/`password`) y los `18` productos de `CATALOGO` (con `activo = TRUE`), dejando `pedidos` y `comentarios` limpios para E2E determinísticos.
+     - `sembrarEntornoTest()`: siembra de forma idempotente y determinística `10` mesas con `id = numero` (`1..10`, manteniendo sincronía con `<select id="pedido-mesa">` de `index.html` tanto en `pg-mem` como en PostgreSQL real con `origen_app`), los `5` usuarios de `USUARIOS_INICIALES` (hasheados con `bcryptjs` costo 12 y restaurando `rol`/`nombre`/`password`) y los `20` productos de `CATALOGO` (`18` cafés y `2` productos de pastelería, con `activo = TRUE`), dejando `pedidos` y `comentarios` limpios para E2E determinísticos.
 
 ### Dependencias y alcance con otras ramas
 
@@ -145,7 +145,7 @@ mutation LogoutBarra {
   **Cuando** se invocan `mutation { resetear }` y `mutation { sembrar }`,  
   **Entonces**:
   1. `resetear` devuelve `true`, limpia sesiones activas, reinicia los contadores de `rate-limit.ts` y vacía las tablas del dominio de forma compatible con `pg-mem` y con privilegios mínimos de `origen_app` (sin `TRUNCATE` ni `ALTER SEQUENCE`);
-  2. `sembrar` devuelve `true` de forma idempotente dejando exactamente `5` usuarios de `USUARIOS_INICIALES` (con contraseñas hasheadas y roles restaurados), `18` productos activos de `CATALOGO` y `10` mesas con `id = numero` (`1..10`), sin pedidos ni comentarios previos;
+  2. `sembrar` devuelve `true` de forma idempotente dejando exactamente `5` usuarios de `USUARIOS_INICIALES` (con contraseñas hasheadas y roles restaurados), `20` productos activos de `CATALOGO` (`18` cafés y `2` pastelerías) y `10` mesas con `id = numero` (`1..10`), sin pedidos ni comentarios previos;
   **Y cuando** `NODE_ENV` es `'production'` o `'development'`, **Entonces** `resetear` y `sembrar` **no existen en el esquema GraphQL**, no aparecen en `__type(name: "Mutation")` y cualquier intento de invocarlas es rechazado en validación con `GRAPHQL_VALIDATION_FAILED` (en producción con mensaje genérico sin `"Did you mean"`).
 
 - **CA-4 (Control de acceso por rol en `barra.html`, entrega estática bajo CSP y auditoría XSS/transporte):**  

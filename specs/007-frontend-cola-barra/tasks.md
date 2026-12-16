@@ -6,7 +6,7 @@ Convención de tests: cada `it()` referencia explícitamente el criterio `CA-N:`
   - **Archivos:** `src/db.ts`, `src/graphql/seguridad.ts`, `src/services/test-entorno.service.ts`.
   - **Tests (`tests/graphql/007-frontend-cola-barra.unit.test.ts`):**
     - `'CA-3: esEntornoTest identifica estrictamente NODE_ENV=test y rechaza development o production'`
-    - `'CA-3: resetearEntornoTest y sembrarEntornoTest dejan 5 usuarios, 18 productos activos, 10 mesas id=numero y 0 pedidos usando SQL parametrizado'`
+    - `'CA-3: resetearEntornoTest y sembrarEntornoTest dejan 5 usuarios, 20 productos activos, 10 mesas id=numero y 0 pedidos usando SQL parametrizado'`
 
 - [ ] **T-2: Resolvers condicionales `resetear` / `sembrar` (`test.resolvers.ts`) y aislamiento en `src/graphql/servidor.ts`**
   - **Archivos:** `src/graphql/resolvers/test.resolvers.ts`, `src/graphql/servidor.ts` (sin modificar `src/graphql/schema.graphql`).
