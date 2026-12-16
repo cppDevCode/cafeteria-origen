@@ -1,6 +1,12 @@
 import bcrypt from 'bcryptjs';
 import * as db from '../db';
+import {
+  MAX_LIMITE_LISTADO,
+  MENSAJE_LIMITE_LISTADO,
+  MIN_LIMITE_LISTADO,
+} from '../graphql/seguridad';
 import type { Usuario } from '../tipos';
+import { ErrorValidacion, esEnteroEnRango } from '../validacion';
 
 const SALT_ROUNDS = 12;
 
@@ -35,8 +41,20 @@ export async function autenticar(username: string, password: string): Promise<Us
   return coincide ? usuario : null;
 }
 
-/** Lista todos los usuarios (para el panel de administración). */
-export async function listar(): Promise<Usuario[]> {
+/** Lista usuarios ordenados por id (con tope opcional para GraphQL). */
+export async function listar(limit?: number): Promise<Usuario[]> {
+  if (limit !== undefined && !esEnteroEnRango(limit, MIN_LIMITE_LISTADO, MAX_LIMITE_LISTADO)) {
+    throw new ErrorValidacion(MENSAJE_LIMITE_LISTADO);
+  }
+
+  if (limit !== undefined) {
+    const { rows } = await db.query<Usuario>(
+      'SELECT * FROM usuarios ORDER BY id LIMIT $1',
+      [limit]
+    );
+    return rows;
+  }
+
   const { rows } = await db.query<Usuario>('SELECT * FROM usuarios ORDER BY id');
   return rows;
 }

@@ -1,6 +1,12 @@
 import * as db from '../db';
 import { NOTAS_ORIGEN, calcularPrecio } from '../catalogo';
+import {
+  MAX_LIMITE_LISTADO,
+  MENSAJE_LIMITE_LISTADO,
+  MIN_LIMITE_LISTADO,
+} from '../graphql/seguridad';
 import type { DatosProducto, Producto, ProductoConPrecio } from '../tipos';
+import { ErrorValidacion, esEnteroEnRango } from '../validacion';
 
 /** Filtros del menú, tal como llegan en la query string. */
 export interface FiltrosCatalogo {
@@ -13,6 +19,8 @@ export interface FiltrosCatalogo {
   texto?: string;
   /** GraphQL: tope sobre el precio calculado por `calcularPrecio()`. */
   precioMax?: number;
+  /** GraphQL: cantidad máxima de resultados tras aplicar filtros (`1..100`). */
+  limit?: number;
 }
 
 /** Datos que manda el panel de administración al crear o editar. */
@@ -41,7 +49,11 @@ type Id = number | string;
 export async function listar(
     filtros: FiltrosCatalogo = {}
   ): Promise<ProductoConPrecio[]> {
-    const { tipo, variedad, q, origen, texto, precioMax } = filtros;
+    const { tipo, variedad, q, origen, texto, precioMax, limit } = filtros;
+
+    if (limit !== undefined && !esEnteroEnRango(limit, MIN_LIMITE_LISTADO, MAX_LIMITE_LISTADO)) {
+      throw new ErrorValidacion(MENSAJE_LIMITE_LISTADO);
+    }
 
     let sql = 'SELECT * FROM productos WHERE activo = true';
     const params: string[] = [];
@@ -75,10 +87,12 @@ export async function listar(
 
     const { rows } = await db.query<Producto>(sql, params);
 
-    return rows
+    const filtrados = rows
       .filter((p) => texto === undefined || contieneLiteral(p, texto))
       .map((p) => ({ ...p, precio: calcularPrecio(p) }))
       .filter((p) => typeof precioMax !== 'number' || p.precio <= precioMax);
+
+    return limit !== undefined ? filtrados.slice(0, limit) : filtrados;
 }
 
 /**
