@@ -19,6 +19,8 @@ export const MENSAJE_PRODUCTO_ID_INVALIDO =
 export const MENSAJE_CANTIDAD_ITEM_INVALIDA =
   'La cantidad de cada ítem debe ser un entero entre 1 y 20.';
 export const MENSAJE_MESA_NO_ENCONTRADA = 'La mesa indicada no existe.';
+export const MENSAJE_PEDIDO_ID_INVALIDO =
+  'El identificador del pedido no es válido.';
 export const MENSAJE_PRODUCTO_NO_DISPONIBLE =
   'Uno de los productos indicados no existe o no está disponible.';
 
@@ -253,6 +255,18 @@ function esEnteroPostgresPositivo(valor: unknown): valor is number {
 export async function obtenerMesaPorId(id: number): Promise<Mesa | null> {
   const { rows } = await db.query<Mesa>(
     'SELECT id, numero FROM mesas WHERE id = $1',
+    [id]
+  );
+  return rows[0] ?? null;
+}
+
+/** Obtiene un pedido por su identificador o `null` si no existe. */
+export async function obtenerPedidoPorId(id: number): Promise<Pedido | null> {
+  if (!esEnteroPostgresPositivo(id)) {
+    throw new ErrorValidacion(MENSAJE_PEDIDO_ID_INVALIDO);
+  }
+  const { rows } = await db.query<Pedido>(
+    'SELECT * FROM pedidos WHERE id = $1',
     [id]
   );
   return rows[0] ?? null;

@@ -7,12 +7,14 @@ import {
   MENSAJE_CANTIDAD_ITEM_INVALIDA,
   MENSAJE_ITEMS_CANTIDAD_LISTA,
   MENSAJE_MESA_ID_INVALIDO,
+  MENSAJE_PEDIDO_ID_INVALIDO,
   MENSAJE_PRODUCTO_ID_INVALIDO,
   MIN_CANTIDAD_ITEM,
   MIN_ITEMS_PEDIDO,
   crearPedido,
   obtenerItemsPorPedido,
   obtenerMesaPorId,
+  obtenerPedidoPorId,
 } from '../../services/pedidos.service';
 import type { Pedido, PedidoItem } from '../../tipos';
 import { ErrorValidacion } from '../../validacion';
@@ -33,6 +35,12 @@ export const esquemaIdProductoPedido = z
   .string({ invalid_type_error: MENSAJE_PRODUCTO_ID_INVALIDO })
   .regex(/^[1-9][0-9]{0,9}$/, MENSAJE_PRODUCTO_ID_INVALIDO)
   .refine((valor) => Number(valor) <= MAX_ID_POSTGRES, MENSAJE_PRODUCTO_ID_INVALIDO);
+
+/** Se mantiene como texto (entrada == salida) y se convierte con `Number()` en el resolver. */
+export const esquemaIdPedido = z
+  .string({ invalid_type_error: MENSAJE_PEDIDO_ID_INVALIDO })
+  .regex(/^[1-9][0-9]{0,9}$/, MENSAJE_PEDIDO_ID_INVALIDO)
+  .refine((valor) => Number(valor) <= MAX_ID_POSTGRES, MENSAJE_PEDIDO_ID_INVALIDO);
 
 export const esquemaCantidadItem = z
   .number({ invalid_type_error: MENSAJE_CANTIDAD_ITEM_INVALIDA })
@@ -89,7 +97,25 @@ function aIso8601(fecha: Date | string): string {
   return fecha instanceof Date ? fecha.toISOString() : new Date(fecha).toISOString();
 }
 
+export function totalDePedido(pedido: Pedido): number {
+  return Number(pedido.total);
+}
+
+export function creadoEnDePedido(pedido: Pedido): string {
+  return aIso8601(pedido.creado_en);
+}
+
+export function subtotalDeItem(item: PedidoItem): number {
+  return Number(item.precio_unitario) * item.cantidad;
+}
+
 export const pedidoResolvers: Resolvers<ContextoGraphQL> = {
+  Query: {
+    pedido: async (_parent, args) => {
+      const id = Number(validarConZod(esquemaIdPedido, args.id));
+      return obtenerPedidoPorId(id);
+    },
+  },
   Mutation: {
     crearPedido: async (_parent, args) => {
       const entrada = validarConZod(esquemaNuevoPedido, args.input);
@@ -112,15 +138,15 @@ export const pedidoResolvers: Resolvers<ContextoGraphQL> = {
   Pedido: {
     id: (pedido: Pedido) => String(pedido.id),
     estado: (pedido: Pedido) => estadoDominioAGraphQL(pedido.estado),
-    total: (pedido: Pedido) => Number(pedido.total),
-    creadoEn: (pedido: Pedido) => aIso8601(pedido.creado_en),
+    total: totalDePedido,
+    creadoEn: creadoEnDePedido,
     mesa: async (pedido: Pedido) =>
       pedido.mesa_id == null ? null : obtenerMesaPorId(pedido.mesa_id),
     items: async (pedido: Pedido) => obtenerItemsPorPedido(pedido.id),
   },
   ItemPedido: {
     cantidad: (item: PedidoItem) => item.cantidad,
-    subtotal: (item: PedidoItem) => Number(item.precio_unitario) * item.cantidad,
+    subtotal: subtotalDeItem,
     // Se usa `obtener` (no `obtenerActivo`) para no romper pedidos históricos si un producto se desactiva luego.
     producto: async (item: PedidoItem) => {
       const producto = await obtenerProducto(item.producto_id);

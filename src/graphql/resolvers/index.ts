@@ -17,6 +17,7 @@ export const resolversBase: Resolvers<ContextoGraphQL> = {
   Query: {
     ...usuarioResolvers.Query,
     ...productoResolvers.Query,
+    ...pedidoResolvers.Query,
     ...resenaResolvers.Query,
     ...adminResolvers.Query,
   },
