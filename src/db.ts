@@ -4,6 +4,49 @@ import { Pool, type QueryResult, type QueryResultRow } from 'pg';
 import { newDb } from 'pg-mem';
 import config from './config';
 
+function adaptarAnyParaPgMem(
+  sql: string,
+  params?: readonly unknown[]
+): { readonly sql: string; readonly params: unknown[] | undefined } {
+  if (!params || !/\bANY\s*\(/i.test(sql)) {
+    return { sql, params: params ? [...params] : undefined };
+  }
+
+  const nuevosParams: unknown[] = [];
+  const sqlAdaptado = sql.replace(
+    /(=\s*ANY\s*\(\s*\$(\d+)(?:::[a-z0-9_]+\[\])?\s*\))|\$(\d+)/gi,
+    (
+      _coincidencia,
+      grupoAny: string | undefined,
+      indiceAny: string | undefined,
+      indiceSimple: string | undefined
+    ) => {
+      if (grupoAny !== undefined && indiceAny !== undefined) {
+        const valor = params[Number(indiceAny) - 1];
+        if (!Array.isArray(valor)) {
+          nuevosParams.push(valor);
+          return `= ANY($${nuevosParams.length})`;
+        }
+        if (valor.length === 0) {
+          return 'IN (NULL)';
+        }
+        const placeholders: string[] = [];
+        for (const item of valor) {
+          nuevosParams.push(item);
+          placeholders.push(`$${nuevosParams.length}`);
+        }
+        return `IN (${placeholders.join(', ')})`;
+      }
+
+      const valorSimple = params[Number(indiceSimple) - 1];
+      nuevosParams.push(valorSimple);
+      return `$${nuevosParams.length}`;
+    }
+  );
+
+  return { sql: sqlAdaptado, params: nuevosParams };
+}
+
 function crearPool(): Pool {
   if (process.env.NODE_ENV === 'test' && process.env.USE_REAL_DB !== 'true') {
     const baseMemoria = newDb();
@@ -30,9 +73,14 @@ function crearPool(): Pool {
     const PoolMemoria = adaptador.Pool as unknown as typeof Pool;
     const poolMemoria = new PoolMemoria();
     const queryOriginal = poolMemoria.query.bind(poolMemoria);
-    // Workaround documentado de pg-mem 3.x: las subconsultas escalares devuelven arreglo de 1 elemento.
+    // Workarounds documentados de pg-mem 3.x: subconsultas escalares devuelven arreglo de 1 elemento
+    // y `= ANY($1)` con arreglos numéricos se adapta a `IN ($1, ...)` parametrizado solo en memoria.
     poolMemoria.query = (async (texto: string, valores?: unknown[]) => {
-      const resultado = await queryOriginal(texto, valores);
+      const { sql: sqlAdaptado, params: paramsAdaptados } = adaptarAnyParaPgMem(
+        texto,
+        valores
+      );
+      const resultado = await queryOriginal(sqlAdaptado, paramsAdaptados);
       if (typeof texto === 'string' && texto.includes('pg_roles') && Array.isArray(resultado.rows)) {
         for (const fila of resultado.rows as Record<string, unknown>[]) {
           if (Array.isArray(fila.es_superusuario) && fila.es_superusuario.length === 1) {

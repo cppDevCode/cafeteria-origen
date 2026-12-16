@@ -306,6 +306,55 @@ export async function obtenerItemsPorPedido(pedidoId: number): Promise<PedidoIte
   return rows;
 }
 
+/** Obtiene múltiples mesas por id en una sola consulta parametrizada. */
+export async function obtenerMesasPorIds(
+  ids: readonly number[]
+): Promise<Mesa[]> {
+  const unicos = Array.from(new Set(ids));
+  if (unicos.length === 0) return [];
+
+  const { rows } = await db.query<Mesa>(
+    'SELECT id, numero FROM mesas WHERE id = ANY($1)',
+    [unicos]
+  );
+  return rows;
+}
+
+/** Obtiene todos los ítems de múltiples pedidos en una sola consulta parametrizada. */
+export async function obtenerItemsPorPedidoIds(
+  pedidoIds: readonly number[]
+): Promise<PedidoItem[]> {
+  const unicos = Array.from(new Set(pedidoIds));
+  if (unicos.length === 0) return [];
+
+  const { rows } = await db.query<PedidoItem>(
+    `SELECT pi.*, pr.nombre AS producto_nombre
+       FROM pedido_items pi
+       JOIN productos pr ON pr.id = pi.producto_id
+      WHERE pi.pedido_id = ANY($1)
+      ORDER BY pi.id ASC`,
+    [unicos]
+  );
+  return rows;
+}
+
+/** Obtiene los pedidos asociados a múltiples mesas en orden FIFO (preparado para `Mesa.pedidos` en 018). */
+export async function obtenerPedidosPorMesaIds(
+  mesaIds: readonly number[]
+): Promise<Pedido[]> {
+  const unicos = Array.from(new Set(mesaIds));
+  if (unicos.length === 0) return [];
+
+  const { rows } = await db.query<Pedido>(
+    `SELECT *
+       FROM pedidos
+      WHERE mesa_id = ANY($1)
+      ORDER BY creado_en ASC, id ASC`,
+    [unicos]
+  );
+  return rows;
+}
+
 /**
  * Crea un pedido desde GraphQL en estado `pendiente`, validando mesa (si se
  * informa) y existencia/actividad de todos los productos antes de escribir,

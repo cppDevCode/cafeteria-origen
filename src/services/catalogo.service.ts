@@ -156,6 +156,21 @@ export async function obtener(
     };
 }
 
+/** Obtiene múltiples productos por id en una sola consulta parametrizada (incluye inactivos para pedidos históricos). */
+export async function obtenerProductosPorIds(
+  ids: readonly number[]
+): Promise<ProductoConPrecio[]> {
+  const unicos = Array.from(new Set(ids));
+  if (unicos.length === 0) return [];
+
+  const { rows } = await db.query<Producto>(
+    'SELECT * FROM productos WHERE id = ANY($1)',
+    [unicos]
+  );
+
+  return rows.map((fila) => ({ ...fila, precio: calcularPrecio(fila) }));
+}
+
 /** Crea un producto nuevo. */
 export async function crear(datos: DatosProductoEntrada): Promise<Producto> {
   const { rows } = await db.query<Producto>(
