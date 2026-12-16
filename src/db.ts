@@ -4,6 +4,12 @@ import { Pool, type QueryResult, type QueryResultRow } from 'pg';
 import { newDb } from 'pg-mem';
 import config from './config';
 
+interface RespaldoMemoria {
+  restore(): void;
+}
+
+let backupInicialMemoria: RespaldoMemoria | null = null;
+
 function adaptarAnyParaPgMem(
   sql: string,
   params?: readonly unknown[]
@@ -69,6 +75,7 @@ function crearPool(): Pool {
         "INSERT INTO pg_roles (rolname, rolsuper) VALUES ('pg_mem', FALSE) ON CONFLICT (rolname) DO NOTHING;"
       );
     }
+    backupInicialMemoria = baseMemoria.backup();
     const adaptador = baseMemoria.adapters.createPg();
     const PoolMemoria = adaptador.Pool as unknown as typeof Pool;
     const poolMemoria = new PoolMemoria();
@@ -111,6 +118,19 @@ function crearPool(): Pool {
 }
 
 export const pool: Pool = crearPool();
+
+/**
+ * Restaura la base en memoria (`pg-mem`) a su esquema limpio inicial, reiniciando
+ * tablas y secuencias sin requerir `TRUNCATE` múltiple ni `ALTER SEQUENCE`.
+ * Devuelve `false` cuando la aplicación opera sobre PostgreSQL real.
+ */
+export function restaurarBaseMemoria(): boolean {
+  if (!backupInicialMemoria) {
+    return false;
+  }
+  backupInicialMemoria.restore();
+  return true;
+}
 
 /**
  * Ejecuta una consulta SQL parametrizada ($1, $2, ...) y devuelve el resultado tipado.

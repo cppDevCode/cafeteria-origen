@@ -95,6 +95,14 @@ export function esEntornoProduccion(entorno?: string): boolean {
 }
 
 /**
+ * Evalúa de forma estricta si el entorno indicado (o `process.env.NODE_ENV`
+ * cuando se omite) corresponde al entorno de pruebas (`'test'`).
+ */
+export function esEntornoTest(entorno?: string): boolean {
+  return (entorno ?? process.env.NODE_ENV) === 'test';
+}
+
+/**
  * Determina mediante el AST de GraphQL si el documento enviado contiene alguna
  * operación `mutation`, evitando evasiones con comentarios o saltos de línea.
  */

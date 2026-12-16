@@ -98,3 +98,82 @@ declare module '*public/js/app.js' {
     readonly recargarResenasFn: () => Promise<void> | void;
   }): Promise<boolean>;
 }
+
+declare module '*public/js/barra.js' {
+  export const INTERVALO_REFRESCO_MS: number;
+  export const ROLES_VER_BARRA: readonly string[];
+  export const ROLES_OPERAR_BARRA: readonly string[];
+  export const SIGUIENTE_ESTADO_BARRA: Readonly<Record<string, string>>;
+  export const ETIQUETA_ACCION_ESTADO: Readonly<Record<string, string>>;
+
+  export const QUERY_SESION_ACTUAL: string;
+  export const QUERY_COLA_DE_LA_BARRA: string;
+  export const MUTATION_CAMBIAR_ESTADO_PEDIDO: string;
+  export const MUTATION_LOGIN_BARRA: string;
+  export const MUTATION_LOGOUT_BARRA: string;
+
+  export interface MesaBarraUI {
+    readonly numero: number;
+  }
+
+  export interface ItemPedidoBarraUI {
+    readonly cantidad: number;
+    readonly producto: {
+      readonly nombre: string;
+    };
+  }
+
+  export interface PedidoBarraUI {
+    readonly id: string;
+    readonly estado: string;
+    readonly creadoEn?: string;
+    readonly mesa: MesaBarraUI | null;
+    readonly items: readonly ItemPedidoBarraUI[];
+  }
+
+  export interface EstadoBarraUI {
+    pendientes: PedidoBarraUI[];
+    enPreparacion: PedidoBarraUI[];
+    listosRecientes: PedidoBarraUI[];
+  }
+
+  export interface ElementoFeedbackBarraUI {
+    className: string;
+    textContent: string | null;
+  }
+
+  export type FuncionConsultarBarra = <TData = Record<string, unknown>>(
+    operacion: string,
+    variables?: Record<string, unknown>
+  ) => Promise<TData>;
+
+  export function puedeVerBarra(rol: string | null | undefined): boolean;
+  export function puedeOperarBarra(rol: string | null | undefined): boolean;
+  export function formatearDestinoPedido(
+    mesa: { readonly numero?: number } | null | undefined
+  ): string;
+  export function obtenerSiguienteEstado(estadoActual: string): string | null;
+
+  export function cargarColaConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarBarra;
+    readonly estado: EstadoBarraUI;
+    readonly feedbackEl: ElementoFeedbackBarraUI | null;
+    readonly renderColaFn: () => void;
+  }): Promise<boolean>;
+
+  export function avanzarEstadoConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarBarra;
+    readonly pedidoId: string | number;
+    readonly nuevoEstado: string;
+    readonly estado: EstadoBarraUI;
+    readonly feedbackEl: ElementoFeedbackBarraUI | null;
+    readonly renderColaFn: () => void;
+    readonly renderListosFn?: () => void;
+  }): Promise<boolean>;
+
+  export function iniciarRefrescoAutomatico(opciones: {
+    readonly intervaloMs?: number;
+    readonly refrescarFn: () => Promise<unknown> | unknown;
+    readonly estaEnCursoFn?: () => boolean;
+  }): () => void;
+}
