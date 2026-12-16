@@ -5,13 +5,18 @@ import {
   MAX_ID_POSTGRES,
   MAX_ITEMS_PEDIDO,
   MENSAJE_CANTIDAD_ITEM_INVALIDA,
+  MENSAJE_ESTADO_PEDIDO_INVALIDO,
   MENSAJE_ITEMS_CANTIDAD_LISTA,
   MENSAJE_MESA_ID_INVALIDO,
   MENSAJE_PEDIDO_ID_INVALIDO,
+  MENSAJE_PEDIDO_NO_ENCONTRADO,
   MENSAJE_PRODUCTO_ID_INVALIDO,
   MIN_CANTIDAD_ITEM,
   MIN_ITEMS_PEDIDO,
+  cambiarEstadoPedido,
   crearPedido,
+  estadoDominioAGraphQL,
+  listarPedidos,
   obtenerItemsPorPedido,
   obtenerMesaPorId,
   obtenerPedidoPorId,
@@ -19,10 +24,20 @@ import {
 import type { Pedido, PedidoItem } from '../../tipos';
 import { ErrorValidacion } from '../../validacion';
 import type { ContextoGraphQL } from '../contexto';
-import { errorEntradaInvalida, validarConZod } from '../errores';
-import type { EstadoPedido, Resolvers } from '../generated/types';
+import {
+  errorEntradaInvalida,
+  errorNoEncontrado,
+  exigirRol,
+  validarConZod,
+} from '../errores';
+import type { Resolvers } from '../generated/types';
+
+export { estadoDominioAGraphQL };
 
 export const MENSAJE_INPUT_INVALIDO = 'Los datos del pedido no son válidos.';
+
+const ROLES_VER_COLA = ['barista', 'mozo', 'admin'] as const;
+const ROLES_CAMBIAR_ESTADO = ['barista', 'admin'] as const;
 
 export const esquemaIdMesa = z
   .number({ invalid_type_error: MENSAJE_MESA_ID_INVALIDO })
@@ -71,27 +86,30 @@ export const esquemaNuevoPedido = z
   )
   .strict(MENSAJE_INPUT_INVALIDO);
 
-const ESTADO_DOMINIO_A_GRAPHQL: Readonly<Record<string, EstadoPedido>> = {
-  pendiente: 'PENDIENTE',
-  abierto: 'PENDIENTE',
-  PENDIENTE: 'PENDIENTE',
-  en_preparacion: 'EN_PREPARACION',
-  preparando: 'EN_PREPARACION',
-  EN_PREPARACION: 'EN_PREPARACION',
-  listo: 'LISTO',
-  LISTO: 'LISTO',
-  entregado: 'ENTREGADO',
-  ENTREGADO: 'ENTREGADO',
-  cancelado: 'CANCELADO',
-  CANCELADO: 'CANCELADO',
-};
+export const esquemaEstadoPedido = z.enum(
+  ['PENDIENTE', 'EN_PREPARACION', 'LISTO', 'ENTREGADO', 'CANCELADO'],
+  { message: MENSAJE_ESTADO_PEDIDO_INVALIDO }
+);
 
-export function estadoDominioAGraphQL(estado: string): EstadoPedido {
-  if (Object.hasOwn(ESTADO_DOMINIO_A_GRAPHQL, estado)) {
-    return ESTADO_DOMINIO_A_GRAPHQL[estado];
-  }
-  throw new Error('Estado de pedido desconocido en la base de datos.');
-}
+export const esquemaFiltroPedidos = z
+  .object(
+    {
+      mesaId: esquemaIdMesa.nullish(),
+      estado: esquemaEstadoPedido.nullish(),
+    },
+    { invalid_type_error: MENSAJE_INPUT_INVALIDO }
+  )
+  .strict(MENSAJE_INPUT_INVALIDO);
+
+export const esquemaCambiarEstadoPedido = z
+  .object(
+    {
+      id: esquemaIdPedido,
+      estado: esquemaEstadoPedido,
+    },
+    { invalid_type_error: MENSAJE_INPUT_INVALIDO }
+  )
+  .strict(MENSAJE_INPUT_INVALIDO);
 
 function aIso8601(fecha: Date | string): string {
   return fecha instanceof Date ? fecha.toISOString() : new Date(fecha).toISOString();
@@ -115,6 +133,21 @@ export const pedidoResolvers: Resolvers<ContextoGraphQL> = {
       const id = Number(validarConZod(esquemaIdPedido, args.id));
       return obtenerPedidoPorId(id);
     },
+    pedidos: async (_parent, args, context) => {
+      exigirRol(context, ROLES_VER_COLA);
+      const filtro = validarConZod(esquemaFiltroPedidos, args);
+      try {
+        return await listarPedidos({
+          mesaId: filtro.mesaId ?? null,
+          estado: filtro.estado ?? null,
+        });
+      } catch (err: unknown) {
+        if (err instanceof ErrorValidacion) {
+          throw errorEntradaInvalida(err.message);
+        }
+        throw err;
+      }
+    },
   },
   Mutation: {
     crearPedido: async (_parent, args) => {
@@ -127,6 +160,22 @@ export const pedidoResolvers: Resolvers<ContextoGraphQL> = {
             cantidad: item.cantidad,
           })),
         });
+      } catch (err: unknown) {
+        if (err instanceof ErrorValidacion) {
+          throw errorEntradaInvalida(err.message);
+        }
+        throw err;
+      }
+    },
+    cambiarEstadoPedido: async (_parent, args, context) => {
+      exigirRol(context, ROLES_CAMBIAR_ESTADO);
+      const { id, estado } = validarConZod(esquemaCambiarEstadoPedido, args);
+      try {
+        const actualizado = await cambiarEstadoPedido(Number(id), estado);
+        if (!actualizado) {
+          throw errorNoEncontrado(MENSAJE_PEDIDO_NO_ENCONTRADO);
+        }
+        return actualizado;
       } catch (err: unknown) {
         if (err instanceof ErrorValidacion) {
           throw errorEntradaInvalida(err.message);

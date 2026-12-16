@@ -1,7 +1,15 @@
 import * as db from '../db';
 import { calcularPrecio } from '../catalogo';
+import type { EstadoPedido } from '../graphql/generated/types';
 import { obtenerActivo } from './catalogo.service';
-import type { Mesa, Pedido, PedidoConItems, PedidoItem, Producto } from '../tipos';
+import type {
+  EstadoPedidoDominio,
+  Mesa,
+  Pedido,
+  PedidoConItems,
+  PedidoItem,
+  Producto,
+} from '../tipos';
 import { esEnteroEnRango, esTextoValido, esIdValido, ErrorValidacion } from '../validacion';
 
 export const MAX_ID_POSTGRES = 2147483647;
@@ -23,6 +31,19 @@ export const MENSAJE_PEDIDO_ID_INVALIDO =
   'El identificador del pedido no es válido.';
 export const MENSAJE_PRODUCTO_NO_DISPONIBLE =
   'Uno de los productos indicados no existe o no está disponible.';
+export const MENSAJE_ESTADO_PEDIDO_INVALIDO =
+  'El estado del pedido indicado no es válido.';
+export const MENSAJE_PEDIDO_NO_ENCONTRADO = 'El pedido solicitado no existe.';
+export const MENSAJE_TRANSICION_INVALIDA =
+  'La transición de estado solicitada no está permitida.';
+export const MENSAJE_CONFLICTO_CONCURRENCIA =
+  'El estado del pedido cambió antes de aplicar la actualización.';
+
+/** Filtro opcional para la consulta GraphQL `Query.pedidos`. */
+export interface FiltroPedidosGraphQL {
+  readonly mesaId?: number | null;
+  readonly estado?: EstadoPedido | null;
+}
 
 /** Entrada tipada para la mutación GraphQL `crearPedido`. */
 export interface EntradaPedidoGraphQL {
@@ -361,4 +382,156 @@ export async function crearPedido(entrada: EntradaPedidoGraphQL): Promise<Pedido
   }
 
   return pedido;
+}
+
+const ESTADO_DOMINIO_A_GRAPHQL: Readonly<Record<string, EstadoPedido>> = {
+  pendiente: 'PENDIENTE',
+  abierto: 'PENDIENTE',
+  en_preparacion: 'EN_PREPARACION',
+  preparando: 'EN_PREPARACION',
+  listo: 'LISTO',
+  entregado: 'ENTREGADO',
+  cancelado: 'CANCELADO',
+};
+
+const ESTADO_GRAPHQL_A_DOMINIO: Readonly<Record<EstadoPedido, EstadoPedidoDominio>> = {
+  PENDIENTE: 'pendiente',
+  EN_PREPARACION: 'en_preparacion',
+  LISTO: 'listo',
+  ENTREGADO: 'entregado',
+  CANCELADO: 'cancelado',
+};
+
+export const FORMAS_DB_POR_ESTADO: Readonly<Record<EstadoPedido, readonly string[]>> = {
+  PENDIENTE: ['pendiente', 'abierto'],
+  EN_PREPARACION: ['en_preparacion', 'preparando'],
+  LISTO: ['listo'],
+  ENTREGADO: ['entregado'],
+  CANCELADO: ['cancelado'],
+};
+
+export const TRANSICIONES_VALIDAS: Readonly<
+  Record<EstadoPedido, readonly EstadoPedido[]>
+> = {
+  PENDIENTE: ['EN_PREPARACION', 'CANCELADO'],
+  EN_PREPARACION: ['LISTO'],
+  LISTO: ['ENTREGADO'],
+  ENTREGADO: [],
+  CANCELADO: [],
+};
+
+/** Traduce el valor persistido en `pedidos.estado` al enum `EstadoPedido`. */
+export function estadoDominioAGraphQL(estado: string): EstadoPedido {
+  const clave = estado.toLowerCase();
+  if (Object.hasOwn(ESTADO_DOMINIO_A_GRAPHQL, clave)) {
+    return ESTADO_DOMINIO_A_GRAPHQL[clave];
+  }
+  throw new Error('Estado de pedido desconocido en la base de datos.');
+}
+
+/** Indica si la transición de `actual` a `destino` pertenece a la máquina de estados. */
+export function esTransicionValida(
+  actual: EstadoPedido,
+  destino: EstadoPedido
+): boolean {
+  return TRANSICIONES_VALIDAS[actual].includes(destino);
+}
+
+/** Valida una transición de estado pura sin acceso a base de datos. */
+export function validarTransicionEstado(
+  actual: EstadoPedido,
+  destino: EstadoPedido
+): void {
+  if (!esTransicionValida(actual, destino)) {
+    throw new ErrorValidacion(MENSAJE_TRANSICION_INVALIDA);
+  }
+}
+
+/**
+ * Lista pedidos para la cola de la barra en orden FIFO (`creado_en ASC, id ASC`),
+ * con filtrado opcional parametrizado por `mesaId` y/o `estado`.
+ */
+export async function listarPedidos(
+  filtro: FiltroPedidosGraphQL = {}
+): Promise<Pedido[]> {
+  const condiciones: string[] = [];
+  const params: (number | string)[] = [];
+
+  if (filtro.mesaId !== undefined && filtro.mesaId !== null) {
+    if (!esEnteroPostgresPositivo(filtro.mesaId)) {
+      throw new ErrorValidacion(MENSAJE_MESA_ID_INVALIDO);
+    }
+    params.push(filtro.mesaId);
+    condiciones.push(`mesa_id = $${params.length}`);
+  }
+
+  if (filtro.estado !== undefined && filtro.estado !== null) {
+    if (!Object.hasOwn(FORMAS_DB_POR_ESTADO, filtro.estado)) {
+      throw new ErrorValidacion(MENSAJE_ESTADO_PEDIDO_INVALIDO);
+    }
+    const formas = FORMAS_DB_POR_ESTADO[filtro.estado];
+    if (formas.length === 1) {
+      params.push(formas[0]);
+      condiciones.push(`LOWER(estado) = $${params.length}`);
+    } else {
+      const placeholders: string[] = [];
+      for (const forma of formas) {
+        params.push(forma);
+        placeholders.push(`$${params.length}`);
+      }
+      condiciones.push(`LOWER(estado) IN (${placeholders.join(', ')})`);
+    }
+  }
+
+  const sql =
+    condiciones.length > 0
+      ? `SELECT * FROM pedidos WHERE ${condiciones.join(' AND ')} ORDER BY creado_en ASC, id ASC`
+      : 'SELECT * FROM pedidos ORDER BY creado_en ASC, id ASC';
+
+  const { rows } = await db.query<Pedido>(sql, params);
+  return rows;
+}
+
+/**
+ * Cambia el estado de un pedido validando la máquina de estados y aplicando
+ * actualización optimista condicionada al estado leído para evitar carreras.
+ */
+export async function cambiarEstadoPedido(
+  id: number,
+  estadoDestino: EstadoPedido
+): Promise<Pedido | null> {
+  if (!esEnteroPostgresPositivo(id)) {
+    throw new ErrorValidacion(MENSAJE_PEDIDO_ID_INVALIDO);
+  }
+  if (!Object.hasOwn(ESTADO_GRAPHQL_A_DOMINIO, estadoDestino)) {
+    throw new ErrorValidacion(MENSAJE_ESTADO_PEDIDO_INVALIDO);
+  }
+
+  const pedidoActual = await obtenerPedidoPorId(id);
+  if (!pedidoActual) {
+    return null;
+  }
+
+  const estadoActualEnum = estadoDominioAGraphQL(pedidoActual.estado);
+  validarTransicionEstado(estadoActualEnum, estadoDestino);
+
+  const estadoCanonico = ESTADO_GRAPHQL_A_DOMINIO[estadoDestino];
+  const { rows } = await db.query<Pedido>(
+    `UPDATE pedidos
+        SET estado = $1
+      WHERE id = $2
+        AND estado = $3
+     RETURNING *`,
+    [estadoCanonico, id, pedidoActual.estado]
+  );
+
+  if (rows[0]) {
+    return rows[0];
+  }
+
+  const existente = await obtenerPedidoPorId(id);
+  if (!existente) {
+    return null;
+  }
+  throw new ErrorValidacion(MENSAJE_CONFLICTO_CONCURRENCIA);
 }
