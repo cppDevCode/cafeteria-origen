@@ -1,6 +1,11 @@
 import * as db from '../db';
 import { calcularPrecio } from '../catalogo';
 import type { EstadoPedido } from '../graphql/generated/types';
+import {
+  MAX_LIMITE_LISTADO,
+  MENSAJE_LIMITE_LISTADO,
+  MIN_LIMITE_LISTADO,
+} from '../graphql/seguridad';
 import { obtenerActivo } from './catalogo.service';
 import type {
   EstadoPedidoDominio,
@@ -39,10 +44,11 @@ export const MENSAJE_TRANSICION_INVALIDA =
 export const MENSAJE_CONFLICTO_CONCURRENCIA =
   'El estado del pedido cambió antes de aplicar la actualización.';
 
-/** Filtro opcional para la consulta GraphQL `Query.pedidos`. */
+/** Filtro opcional para la consulta GraphQL `Query.pedidos` y `Mesa.pedidos`. */
 export interface FiltroPedidosGraphQL {
   readonly mesaId?: number | null;
   readonly estado?: EstadoPedido | null;
+  readonly limit?: number | null;
 }
 
 /** Entrada tipada para la mutación GraphQL `crearPedido`. */
@@ -498,7 +504,7 @@ export function validarTransicionEstado(
 
 /**
  * Lista pedidos para la cola de la barra en orden FIFO (`creado_en ASC, id ASC`),
- * con filtrado opcional parametrizado por `mesaId` y/o `estado`.
+ * con filtrado opcional parametrizado por `mesaId`, `estado` y `limit`.
  */
 export async function listarPedidos(
   filtro: FiltroPedidosGraphQL = {}
@@ -532,10 +538,21 @@ export async function listarPedidos(
     }
   }
 
-  const sql =
+  if (filtro.limit !== undefined && filtro.limit !== null) {
+    if (!esEnteroEnRango(filtro.limit, MIN_LIMITE_LISTADO, MAX_LIMITE_LISTADO)) {
+      throw new ErrorValidacion(MENSAJE_LIMITE_LISTADO);
+    }
+  }
+
+  let sql =
     condiciones.length > 0
       ? `SELECT * FROM pedidos WHERE ${condiciones.join(' AND ')} ORDER BY creado_en ASC, id ASC`
       : 'SELECT * FROM pedidos ORDER BY creado_en ASC, id ASC';
+
+  if (filtro.limit !== undefined && filtro.limit !== null) {
+    params.push(filtro.limit);
+    sql += ` LIMIT $${params.length}`;
+  }
 
   const { rows } = await db.query<Pedido>(sql, params);
   return rows;
