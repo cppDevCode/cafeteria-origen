@@ -20,6 +20,7 @@ import {
   iniciarRefrescoAutomatico,
   INTERVALO_REFRESCO_MS,
   type EstadoBarraUI,
+  type FuncionConsultarBarra,
 } from '../../src/public/js/barra.js';
 import { consultar, ErrorGraphQL } from '../../src/public/js/graphql.js';
 import { listar as listarProductos } from '../../src/services/catalogo.service';
@@ -132,7 +133,7 @@ describe('007 — Nivel Resolvers/Controlador: mutaciones de test y flujos de ba
       if (resProductos.body.kind === 'single') {
         const productos = resProductos.body.singleResult.data?.productos;
         expect(Array.isArray(productos)).toBe(true);
-        expect(productos).toHaveLength(18);
+        expect(productos).toHaveLength(20);
       }
     },
     30_000
@@ -192,7 +193,11 @@ describe('007 — Nivel Resolvers/Controlador: mutaciones de test y flujos de ba
 
       const fetchApollo = crearFetchSobreApollo(BARISTA_SESION);
       vi.stubGlobal('fetch', fetchApollo);
-      const consultarSpy = vi.fn(consultar);
+      const llamadasConsultar = vi.fn();
+      const consultarSpy: FuncionConsultarBarra = (operacion, variables) => {
+        llamadasConsultar(operacion, variables);
+        return consultar(operacion, variables);
+      };
       const estado: EstadoBarraUI = {
         pendientes: [],
         enPreparacion: [],
@@ -209,7 +214,7 @@ describe('007 — Nivel Resolvers/Controlador: mutaciones de test y flujos de ba
       });
 
       expect(ok).toBe(true);
-      expect(consultarSpy).toHaveBeenCalledTimes(1);
+      expect(llamadasConsultar).toHaveBeenCalledTimes(1);
       expect(fetchApollo).toHaveBeenCalledTimes(1);
       expect(renderColaFn).toHaveBeenCalledTimes(1);
       expect(feedbackEl.textContent).toBe('');
@@ -363,11 +368,11 @@ describe('007 — Nivel Resolvers/Controlador: mutaciones de test y flujos de ba
   it('CA-2: iniciarRefrescoAutomatico programa polling cada 10000 ms sin solapar ejecuciones y se detiene al cerrar sesion', async () => {
     vi.useFakeTimers();
 
-    let resolverEnVuelo: (() => void) | null = null;
+    const pendientes: Array<() => void> = [];
     const refrescarFn = vi.fn(
       () =>
         new Promise<void>((resolve) => {
-          resolverEnVuelo = resolve;
+          pendientes.push(resolve);
         })
     );
 
@@ -383,13 +388,13 @@ describe('007 — Nivel Resolvers/Controlador: mutaciones de test y flujos de ba
     await vi.advanceTimersByTimeAsync(10_000);
     expect(refrescarFn).toHaveBeenCalledTimes(1);
 
-    resolverEnVuelo?.();
+    pendientes.shift()?.();
     await Promise.resolve();
 
     await vi.advanceTimersByTimeAsync(10_000);
     expect(refrescarFn).toHaveBeenCalledTimes(2);
 
-    resolverEnVuelo?.();
+    pendientes.shift()?.();
     await Promise.resolve();
 
     detener();

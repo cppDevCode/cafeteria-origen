@@ -73,7 +73,7 @@ describe('007 — Nivel Unitario: barra.js/barra.html, consulta ColaDeLaBarra y 
   });
 
   it(
-    'CA-3: resetearEntornoTest y sembrarEntornoTest dejan 5 usuarios, 18 productos activos, 10 mesas id=numero y 0 pedidos usando SQL parametrizado',
+    'CA-3: resetearEntornoTest y sembrarEntornoTest dejan 5 usuarios, 20 productos activos, 10 mesas id=numero y 0 pedidos usando SQL parametrizado',
     async () => {
       const codigoServicio = enmascararComentarios(
         fs.readFileSync(RUTA_TEST_SERVICE, 'utf8')
@@ -123,7 +123,7 @@ describe('007 — Nivel Unitario: barra.js/barra.html, consulta ColaDeLaBarra y 
       const { rows: pedidos } = await db.query<{ id: number }>('SELECT id FROM pedidos');
 
       expect(usuarios).toHaveLength(5);
-      expect(productos).toHaveLength(18);
+      expect(productos).toHaveLength(20);
       expect(productos.every((p) => p.activo === true)).toBe(true);
       expect(mesas).toHaveLength(10);
       for (let numero = 1; numero <= 10; numero += 1) {
