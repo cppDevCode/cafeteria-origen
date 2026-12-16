@@ -11,7 +11,9 @@ import {
   esEntornoProduccion,
   formatearErrorGraphQL,
   limiteDeAlias,
+  limiteDeProfundidad,
   MAX_ALIAS_POR_OPERACION,
+  MAX_PROFUNDIDAD_CONSULTA,
 } from './seguridad';
 
 const RUTA_SCHEMA = path.join(__dirname, 'schema.graphql');
@@ -58,7 +60,10 @@ export function crearServidorApollo(
     allowBatchedHttpRequests: false,
     csrfPrevention: true,
     introspection: !enProduccion,
-    validationRules: [limiteDeAlias(MAX_ALIAS_POR_OPERACION)],
+    validationRules: [
+      limiteDeAlias(MAX_ALIAS_POR_OPERACION),
+      limiteDeProfundidad(MAX_PROFUNDIDAD_CONSULTA),
+    ],
     plugins: enProduccion ? [ApolloServerPluginLandingPageDisabled()] : [],
     formatError: (formattedError, error) =>
       formatearErrorGraphQL(formattedError, error, enProduccion ? 'production' : 'development'),

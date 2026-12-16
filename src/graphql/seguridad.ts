@@ -25,6 +25,9 @@ export {
 
 export const MAX_ALIAS_POR_OPERACION = 5;
 export const MENSAJE_LIMITE_ALIAS = 'La operación supera el máximo permitido de 5 alias.';
+export const MAX_PROFUNDIDAD_CONSULTA = 6;
+export const MENSAJE_LIMITE_PROFUNDIDAD =
+  'La consulta supera la profundidad máxima permitida de 6 niveles.';
 export const MENSAJE_INTROSPECCION_DESHABILITADA =
   'La introspección del esquema está deshabilitada en producción.';
 export const CABECERAS_PREFLIGHT_CSRF: readonly string[] = [
@@ -330,6 +333,105 @@ export function limiteDeAlias(maxAlias = MAX_ALIAS_POR_OPERACION): ValidationRul
       if (totalAlias > limite) {
         context.reportError(
           new GraphQLError(MENSAJE_LIMITE_ALIAS, {
+            nodes: [operacion],
+            extensions: {
+              code: 'BAD_USER_INPUT',
+              codigoSeguridad: 'BAD_USER_INPUT',
+            },
+          })
+        );
+      }
+    },
+  });
+}
+
+function calcularProfundidadSeleccion(
+  selectionSet: SelectionSetNode,
+  context: ValidationContext,
+  nivelActual: number,
+  fragmentosEnCurso: ReadonlySet<string>
+): number {
+  let maxProfundidad = nivelActual;
+
+  for (const seleccion of selectionSet.selections) {
+    if (seleccion.kind === Kind.FIELD) {
+      const nivelCampo = nivelActual + 1;
+      const profundidadRama = seleccion.selectionSet
+        ? calcularProfundidadSeleccion(
+            seleccion.selectionSet,
+            context,
+            nivelCampo,
+            fragmentosEnCurso
+          )
+        : nivelCampo;
+      if (profundidadRama > maxProfundidad) {
+        maxProfundidad = profundidadRama;
+      }
+      continue;
+    }
+
+    if (seleccion.kind === Kind.INLINE_FRAGMENT) {
+      const profundidadInline = calcularProfundidadSeleccion(
+        seleccion.selectionSet,
+        context,
+        nivelActual,
+        fragmentosEnCurso
+      );
+      if (profundidadInline > maxProfundidad) {
+        maxProfundidad = profundidadInline;
+      }
+      continue;
+    }
+
+    if (seleccion.kind === Kind.FRAGMENT_SPREAD) {
+      const nombre = seleccion.name.value;
+      if (fragmentosEnCurso.has(nombre)) {
+        continue;
+      }
+
+      const fragmento = context.getFragment(nombre);
+      if (!fragmento) {
+        continue;
+      }
+
+      const siguientes = new Set(fragmentosEnCurso);
+      siguientes.add(nombre);
+      const profundidadFragmento = calcularProfundidadSeleccion(
+        fragmento.selectionSet,
+        context,
+        nivelActual,
+        siguientes
+      );
+      if (profundidadFragmento > maxProfundidad) {
+        maxProfundidad = profundidadFragmento;
+      }
+    }
+  }
+
+  return maxProfundidad;
+}
+
+/**
+ * Regla AST que limita la profundidad máxima de selección por operación
+ * (expandiendo fragmentos inline y nombrados sin sumar nivel por el fragmento)
+ * para mitigar la Falla #27 (consultas profundas/cíclicas).
+ */
+export function limiteDeProfundidad(
+  maxProfundidad = MAX_PROFUNDIDAD_CONSULTA
+): ValidationRule {
+  const limite = Math.max(1, Math.floor(maxProfundidad));
+
+  return (context: ValidationContext) => ({
+    OperationDefinition(operacion: OperationDefinitionNode) {
+      const profundidad = calcularProfundidadSeleccion(
+        operacion.selectionSet,
+        context,
+        0,
+        new Set()
+      );
+      if (profundidad > limite) {
+        context.reportError(
+          new GraphQLError(MENSAJE_LIMITE_PROFUNDIDAD, {
             nodes: [operacion],
             extensions: {
               code: 'BAD_USER_INPUT',
