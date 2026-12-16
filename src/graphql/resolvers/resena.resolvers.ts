@@ -19,6 +19,7 @@ import {
   validarConZod,
 } from '../errores';
 import type { Resolvers } from '../generated/types';
+import { esquemaLimiteListado, LIMITE_LISTADO_DEFECTO } from '../seguridad';
 
 export const esquemaCrearResena = z.object({
   texto: z
@@ -45,7 +46,10 @@ export const esquemaCrearResena = z.object({
 
 export const resenaResolvers: Resolvers<ContextoGraphQL> = {
   Query: {
-    resenas: async () => listarResenas(),
+    resenas: async (_parent, args) => {
+      const limit = validarConZod(esquemaLimiteListado, args.limit) ?? LIMITE_LISTADO_DEFECTO;
+      return listarResenas(limit);
+    },
   },
   Mutation: {
     crearResena: async (_parent, args, context) => {

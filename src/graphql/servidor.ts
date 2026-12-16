@@ -11,8 +11,10 @@ import {
   esEntornoProduccion,
   formatearErrorGraphQL,
   limiteDeAlias,
+  limiteDeCosto,
   limiteDeProfundidad,
   MAX_ALIAS_POR_OPERACION,
+  MAX_COSTO_CONSULTA,
   MAX_PROFUNDIDAD_CONSULTA,
 } from './seguridad';
 
@@ -63,6 +65,7 @@ export function crearServidorApollo(
     validationRules: [
       limiteDeAlias(MAX_ALIAS_POR_OPERACION),
       limiteDeProfundidad(MAX_PROFUNDIDAD_CONSULTA),
+      limiteDeCosto(MAX_COSTO_CONSULTA),
     ],
     plugins: enProduccion ? [ApolloServerPluginLandingPageDisabled()] : [],
     formatError: (formattedError, error) =>

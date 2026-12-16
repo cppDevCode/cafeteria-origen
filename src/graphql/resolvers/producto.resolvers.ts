@@ -4,6 +4,7 @@ import type { ProductoConPrecio, TipoProducto as TipoDominio } from '../../tipos
 import type { ContextoGraphQL } from '../contexto';
 import { validarConZod } from '../errores';
 import type { Resolvers, TipoProducto as TipoGraphQL } from '../generated/types';
+import { esquemaLimiteListado, LIMITE_LISTADO_DEFECTO } from '../seguridad';
 
 /** Máximo de `INTEGER` de PostgreSQL: un id mayor provocaría un error interno en vez de BAD_USER_INPUT. */
 export const MAX_ID_POSTGRES = 2147483647;
@@ -87,11 +88,13 @@ export const productoResolvers: Resolvers<ContextoGraphQL> = {
   Query: {
     productos: async (_parent, args) => {
       const filtro = validarConZod(esquemaFiltroProductos, args.filtro ?? {});
+      const limit = validarConZod(esquemaLimiteListado, args.limit) ?? LIMITE_LISTADO_DEFECTO;
       const productos = await listar({
         ...(filtro.tipo ? { tipo: tipoGraphQLADominio(filtro.tipo) } : {}),
         ...(filtro.origen != null ? { origen: filtro.origen } : {}),
         ...(filtro.texto != null ? { texto: filtro.texto } : {}),
         ...(filtro.precioMax != null ? { precioMax: filtro.precioMax } : {}),
+        limit,
       });
       return productos;
     },

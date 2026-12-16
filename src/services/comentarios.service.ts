@@ -1,5 +1,10 @@
 import * as db from '../db';
 import type { Resena } from '../graphql/generated/types';
+import {
+  MAX_LIMITE_LISTADO,
+  MENSAJE_LIMITE_LISTADO,
+  MIN_LIMITE_LISTADO,
+} from '../graphql/seguridad';
 import type { Comentario } from '../tipos';
 import {
   esTextoValido,
@@ -74,10 +79,25 @@ export function aResena(fila: Comentario): Resena | null {
 }
 
 /** Lista las reseñas públicas válidas ordenadas de la más nueva a la más vieja. */
-export async function listarResenas(): Promise<Resena[]> {
-  const { rows } = await db.query<Comentario>(
-    'SELECT * FROM comentarios ORDER BY id DESC'
-  );
+export async function listarResenas(limit?: number): Promise<Resena[]> {
+  if (limit !== undefined && !esEnteroEnRango(limit, MIN_LIMITE_LISTADO, MAX_LIMITE_LISTADO)) {
+    throw new ErrorValidacion(MENSAJE_LIMITE_LISTADO);
+  }
+
+  const { rows } =
+    limit !== undefined
+      ? await db.query<Comentario>(
+          `SELECT * FROM comentarios
+            WHERE autor IS NOT NULL
+              AND texto IS NOT NULL
+              AND calificacion IS NOT NULL
+              AND creado_en IS NOT NULL
+            ORDER BY id DESC
+            LIMIT $1`,
+          [limit]
+        )
+      : await db.query<Comentario>('SELECT * FROM comentarios ORDER BY id DESC');
+
   return rows.flatMap((fila) => {
     const resena = aResena(fila);
     return resena ? [resena] : [];

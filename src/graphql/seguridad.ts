@@ -3,12 +3,17 @@ import {
   GraphQLError,
   Kind,
   parse,
+  type FieldNode,
+  type FragmentDefinitionNode,
   type GraphQLFormattedError,
+  type GraphQLSchema,
+  type GraphQLType,
   type OperationDefinitionNode,
   type SelectionSetNode,
   type ValidationContext,
   type ValidationRule,
 } from 'graphql';
+import { z } from 'zod';
 
 export {
   limpiarFallosCuentaLogin,
@@ -28,6 +33,26 @@ export const MENSAJE_LIMITE_ALIAS = 'La operación supera el máximo permitido d
 export const MAX_PROFUNDIDAD_CONSULTA = 6;
 export const MENSAJE_LIMITE_PROFUNDIDAD =
   'La consulta supera la profundidad máxima permitida de 6 niveles.';
+export const MAX_COSTO_CONSULTA = 1000;
+export const COSTO_CAMPO_ESCALAR = 1;
+export const COSTO_CAMPO_OBJETO = 2;
+export const COSTO_BASE_LISTA = 5;
+export const FACTOR_LISTA_DEFECTO = 10;
+export const FACTOR_LISTA_CORTA = 5;
+export const MENSAJE_LIMITE_COSTO =
+  'La consulta supera el presupuesto máximo de costo permitido.';
+export const MIN_LIMITE_LISTADO = 1;
+export const MAX_LIMITE_LISTADO = 100;
+export const LIMITE_LISTADO_DEFECTO = 50;
+export const MENSAJE_LIMITE_LISTADO =
+  'El límite de resultados debe ser un entero entre 1 y 100.';
+
+export const esquemaLimiteListado = z
+  .number({ invalid_type_error: MENSAJE_LIMITE_LISTADO })
+  .int(MENSAJE_LIMITE_LISTADO)
+  .min(MIN_LIMITE_LISTADO, MENSAJE_LIMITE_LISTADO)
+  .max(MAX_LIMITE_LISTADO, MENSAJE_LIMITE_LISTADO)
+  .nullish();
 export const MENSAJE_INTROSPECCION_DESHABILITADA =
   'La introspección del esquema está deshabilitada en producción.';
 export const CABECERAS_PREFLIGHT_CSRF: readonly string[] = [
@@ -436,6 +461,226 @@ export function limiteDeProfundidad(
             extensions: {
               code: 'BAD_USER_INPUT',
               codigoSeguridad: 'BAD_USER_INPUT',
+            },
+          })
+        );
+      }
+    },
+  });
+}
+
+function obtenerTipoRaizOperacion(
+  schema: GraphQLSchema,
+  operacion: OperationDefinitionNode
+): GraphQLType | null | undefined {
+  if (operacion.operation === 'mutation') {
+    return schema.getMutationType();
+  }
+  if (operacion.operation === 'subscription') {
+    return schema.getSubscriptionType();
+  }
+  return schema.getQueryType();
+}
+
+function obtenerFactorLista(campo: FieldNode, tieneArgumentoLimit: boolean): number {
+  if (!tieneArgumentoLimit) {
+    return FACTOR_LISTA_CORTA;
+  }
+
+  const argLimit = campo.arguments?.find((arg) => arg.name.value === 'limit');
+  if (argLimit?.value.kind === Kind.INT) {
+    const valor = Number.parseInt(argLimit.value.value, 10);
+    // Si el literal excede 1..100 se usa el factor por defecto para que Zod rechace con BAD_USER_INPUT.
+    if (Number.isInteger(valor) && valor >= MIN_LIMITE_LISTADO && valor <= MAX_LIMITE_LISTADO) {
+      return Math.ceil(valor / 5);
+    }
+  }
+
+  return FACTOR_LISTA_DEFECTO;
+}
+
+interface TipoEnvoltorioGraphQL {
+  readonly ofType: GraphQLType;
+}
+
+interface CampoDefinicionGraphQL {
+  readonly type: GraphQLType;
+  readonly args: readonly { readonly name: string }[];
+}
+
+interface TipoConCamposGraphQL {
+  getFields(): Readonly<Record<string, CampoDefinicionGraphQL>>;
+}
+
+function esObjeto(valor: unknown): valor is Record<string, unknown> {
+  return typeof valor === 'object' && valor !== null;
+}
+
+// `graphql` convive en CJS (Apollo Server) y ESM (Vitest); usar `Symbol.toStringTag`
+// y guardas estructurales evita el error "Cannot use GraphQLObjectType from another module or realm".
+function esTipoNoNulo(tipo: unknown): tipo is TipoEnvoltorioGraphQL {
+  return (
+    Object.prototype.toString.call(tipo) === '[object GraphQLNonNull]' &&
+    esObjeto(tipo) &&
+    'ofType' in tipo
+  );
+}
+
+function esTipoLista(tipo: unknown): tipo is TipoEnvoltorioGraphQL {
+  return (
+    Object.prototype.toString.call(tipo) === '[object GraphQLList]' &&
+    esObjeto(tipo) &&
+    'ofType' in tipo
+  );
+}
+
+function desenvolverTipoSinNulo(tipo: GraphQLType): GraphQLType {
+  return esTipoNoNulo(tipo) ? tipo.ofType : tipo;
+}
+
+function desenvolverTipoNombrado(tipo: GraphQLType): GraphQLType {
+  let actual: GraphQLType = tipo;
+  while (esTipoNoNulo(actual) || esTipoLista(actual)) {
+    actual = actual.ofType;
+  }
+  return actual;
+}
+
+function tieneCamposGraphQL(tipo: unknown): tipo is TipoConCamposGraphQL {
+  return esObjeto(tipo) && typeof tipo.getFields === 'function';
+}
+
+function calcularCostoSeleccion(
+  selectionSet: SelectionSetNode,
+  tipoPadre: GraphQLType | null | undefined,
+  schema: GraphQLSchema,
+  obtenerFragmento: (nombre: string) => FragmentDefinitionNode | null | undefined,
+  fragmentosEnCurso: ReadonlySet<string>
+): number {
+  const tipoNombrado = tipoPadre ? desenvolverTipoNombrado(tipoPadre) : undefined;
+  const camposTipo =
+    tipoNombrado && tieneCamposGraphQL(tipoNombrado) ? tipoNombrado.getFields() : undefined;
+
+  let total = 0;
+
+  for (const seleccion of selectionSet.selections) {
+    if (seleccion.kind === Kind.FIELD) {
+      const definicion = camposTipo?.[seleccion.name.value];
+      if (!definicion) {
+        total += seleccion.selectionSet
+          ? COSTO_CAMPO_OBJETO +
+            calcularCostoSeleccion(
+              seleccion.selectionSet,
+              undefined,
+              schema,
+              obtenerFragmento,
+              fragmentosEnCurso
+            )
+          : COSTO_CAMPO_ESCALAR;
+        continue;
+      }
+
+      const tipoSinNull = desenvolverTipoSinNulo(definicion.type);
+      if (esTipoLista(tipoSinNull)) {
+        const tieneLimit = definicion.args.some((arg) => arg.name === 'limit');
+        const factor = obtenerFactorLista(seleccion, tieneLimit);
+        const costoHijos = seleccion.selectionSet
+          ? calcularCostoSeleccion(
+              seleccion.selectionSet,
+              tipoSinNull.ofType,
+              schema,
+              obtenerFragmento,
+              fragmentosEnCurso
+            )
+          : COSTO_CAMPO_ESCALAR;
+        total += COSTO_BASE_LISTA + factor * costoHijos;
+        continue;
+      }
+
+      if (seleccion.selectionSet) {
+        total +=
+          COSTO_CAMPO_OBJETO +
+          calcularCostoSeleccion(
+            seleccion.selectionSet,
+            definicion.type,
+            schema,
+            obtenerFragmento,
+            fragmentosEnCurso
+          );
+        continue;
+      }
+
+      total += COSTO_CAMPO_ESCALAR;
+      continue;
+    }
+
+    if (seleccion.kind === Kind.INLINE_FRAGMENT) {
+      const tipoCondicion = seleccion.typeCondition
+        ? schema.getType(seleccion.typeCondition.name.value)
+        : tipoPadre;
+      total += calcularCostoSeleccion(
+        seleccion.selectionSet,
+        tipoCondicion,
+        schema,
+        obtenerFragmento,
+        fragmentosEnCurso
+      );
+      continue;
+    }
+
+    if (seleccion.kind === Kind.FRAGMENT_SPREAD) {
+      const nombre = seleccion.name.value;
+      if (fragmentosEnCurso.has(nombre)) {
+        continue;
+      }
+
+      const fragmento = obtenerFragmento(nombre);
+      if (!fragmento) {
+        continue;
+      }
+
+      const tipoFragmento = schema.getType(fragmento.typeCondition.name.value);
+      const siguientes = new Set(fragmentosEnCurso);
+      siguientes.add(nombre);
+      total += calcularCostoSeleccion(
+        fragmento.selectionSet,
+        tipoFragmento,
+        schema,
+        obtenerFragmento,
+        siguientes
+      );
+    }
+  }
+
+  return total;
+}
+
+/**
+ * Regla AST de análisis estático de complejidad/costo por operación para
+ * mitigar la Falla #28 (consultas costosas). Rechaza con `TOO_MANY_REQUESTS`
+ * (`AGENTS.md` §5) antes de ejecutar resolvers o tocar la base de datos.
+ */
+export function limiteDeCosto(maxCosto = MAX_COSTO_CONSULTA): ValidationRule {
+  const presupuesto = Math.max(1, Math.floor(maxCosto));
+
+  return (context: ValidationContext) => ({
+    OperationDefinition(operacion: OperationDefinitionNode) {
+      const schema = context.getSchema();
+      const tipoRaiz = obtenerTipoRaizOperacion(schema, operacion);
+      const costo = calcularCostoSeleccion(
+        operacion.selectionSet,
+        tipoRaiz,
+        schema,
+        (nombre) => context.getFragment(nombre),
+        new Set()
+      );
+      if (costo > presupuesto) {
+        context.reportError(
+          new GraphQLError(MENSAJE_LIMITE_COSTO, {
+            nodes: [operacion],
+            extensions: {
+              code: 'TOO_MANY_REQUESTS',
+              codigoSeguridad: 'TOO_MANY_REQUESTS',
             },
           })
         );

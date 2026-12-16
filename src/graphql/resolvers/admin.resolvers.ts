@@ -23,6 +23,7 @@ import {
   validarConZod,
 } from '../errores';
 import type { Resolvers, Rol as RolGraphQL } from '../generated/types';
+import { esquemaLimiteListado, LIMITE_LISTADO_DEFECTO } from '../seguridad';
 import { aUsuarioGraphQL } from './usuario.resolvers';
 
 export const MAX_ID_POSTGRES = 2147483647;
@@ -88,10 +89,11 @@ export const esquemaProbarConexion = z.object({
 
 export const adminResolvers: Resolvers<ContextoGraphQL> = {
   Query: {
-    usuarios: async (_parent, _args, context) => {
+    usuarios: async (_parent, args, context) => {
       exigirRol(context, ['admin']);
+      const limit = validarConZod(esquemaLimiteListado, args.limit) ?? LIMITE_LISTADO_DEFECTO;
       try {
-        const lista = await usuariosService.listar();
+        const lista = await usuariosService.listar(limit);
         return lista.map(aUsuarioGraphQL);
       } catch (err) {
         if (err instanceof ErrorValidacion) {
