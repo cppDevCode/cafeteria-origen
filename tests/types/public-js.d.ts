@@ -177,3 +177,148 @@ declare module '*public/js/barra.js' {
     readonly estaEnCursoFn?: () => boolean;
   }): () => void;
 }
+
+declare module '*public/js/admin.js' {
+  export const ROLES_USUARIO: readonly string[];
+  export const HOSTS_PERMITIDOS_UI: readonly string[];
+  export const MENSAJE_CONEXION_OK: string;
+  export const MENSAJE_CONEXION_FALLIDA: string;
+  export const MENSAJE_SIN_PERMISOS_ADMIN: string;
+
+  export const QUERY_SESION_ACTUAL_ADMIN: string;
+  export const MUTATION_LOGIN_ADMIN: string;
+  export const MUTATION_LOGOUT_ADMIN: string;
+  export const QUERY_USUARIOS_ADMIN: string;
+  export const MUTATION_CAMBIAR_ROL_ADMIN: string;
+  export const QUERY_REPORTE_POR_ORIGEN_ADMIN: string;
+  export const MUTATION_PROBAR_CONEXION_ADMIN: string;
+
+  export interface UsuarioAdminUI {
+    readonly id: string;
+    readonly usuario: string;
+    readonly rol: string;
+  }
+
+  export interface ReporteOrigenAdminUI {
+    readonly origen: string;
+    readonly unidades: number;
+    readonly facturado: number;
+  }
+
+  export interface EstadoAdminUI {
+    usuario: UsuarioAdminUI | null;
+    usuarios: UsuarioAdminUI[];
+    reporte: ReporteOrigenAdminUI[];
+  }
+
+  export interface ElementoFeedbackAdminUI {
+    className: string;
+    textContent: string | null;
+  }
+
+  export interface ElementoTextoAdminUI {
+    textContent: string | null;
+  }
+
+  export interface ElementoSelectRolAdminUI {
+    value: string;
+    disabled?: boolean;
+    dataset?: {
+      rolActual?: string;
+    };
+  }
+
+  export interface ArchivoSubidaAdminUI {
+    readonly name: string;
+  }
+
+  export interface RespuestaSubidaImagenAdminUI {
+    readonly mensaje: string;
+    readonly url: string;
+    readonly bytes: number;
+  }
+
+  export type FuncionConsultarAdmin = <TData = Record<string, unknown>>(
+    operacion: string,
+    variables?: Record<string, unknown>
+  ) => Promise<TData>;
+
+  export type FuncionSubirImagenAdmin = (datos: {
+    readonly nombre: string;
+    readonly contenidoBase64: string;
+  }) => Promise<RespuestaSubidaImagenAdminUI>;
+
+  export function esAdmin(rol: string | null | undefined): boolean;
+
+  export function construirVariablesReporte(filtros?: {
+    readonly desde?: string | null;
+    readonly hasta?: string | null;
+  }): { readonly desde?: string; readonly hasta?: string };
+
+  export function extraerBase64DeDataUrl(dataUrl: string): string;
+
+  export function verificarSesionAdminConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarAdmin;
+    readonly onSinSesion: () => void;
+    readonly onSinPermisos: (usuario: UsuarioAdminUI) => void;
+    readonly onAutorizado: (usuario: UsuarioAdminUI) => void;
+    readonly feedbackEl?: ElementoFeedbackAdminUI | null;
+  }): Promise<boolean>;
+
+  export function iniciarSesionAdminConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarAdmin;
+    readonly usuario: string;
+    readonly contrasena: string;
+    readonly feedbackEl: ElementoFeedbackAdminUI | null;
+    readonly onSinPermisos: (usuario: UsuarioAdminUI) => void;
+    readonly onAutorizado: (usuario: UsuarioAdminUI) => void;
+    readonly resetFormFn?: () => void;
+  }): Promise<boolean>;
+
+  export function cerrarSesionAdminConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarAdmin;
+    readonly estado: EstadoAdminUI;
+    readonly onCerrado: () => void;
+  }): Promise<void>;
+
+  export function cargarUsuariosConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarAdmin;
+    readonly estado: EstadoAdminUI;
+    readonly feedbackEl?: ElementoFeedbackAdminUI | null;
+    readonly renderUsuariosFn: () => void;
+  }): Promise<boolean>;
+
+  export function cambiarRolConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarAdmin;
+    readonly usuarioId: string | number;
+    readonly nuevoRol: string;
+    readonly rolAnterior: string;
+    readonly selectEl?: ElementoSelectRolAdminUI | null;
+    readonly estado: EstadoAdminUI;
+    readonly feedbackEl: ElementoFeedbackAdminUI | null;
+    readonly renderUsuariosFn: () => void;
+  }): Promise<boolean>;
+
+  export function consultarReporteConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarAdmin;
+    readonly desde?: string | null;
+    readonly hasta?: string | null;
+    readonly estado: EstadoAdminUI;
+    readonly feedbackEl: ElementoFeedbackAdminUI | null;
+    readonly renderReporteFn: () => void;
+  }): Promise<boolean>;
+
+  export function probarConexionConCliente(opciones: {
+    readonly consultarFn: FuncionConsultarAdmin;
+    readonly host: string | null | undefined;
+    readonly salidaEl: ElementoTextoAdminUI;
+  }): Promise<boolean>;
+
+  export function subirImagenConCliente(opciones: {
+    readonly subirImagenFn: FuncionSubirImagenAdmin;
+    readonly archivo: ArchivoSubidaAdminUI | null | undefined;
+    readonly leerComoBase64Fn: (archivo: ArchivoSubidaAdminUI) => Promise<string>;
+    readonly feedbackEl: ElementoFeedbackAdminUI | null;
+    readonly resetFormFn?: () => void;
+  }): Promise<boolean>;
+}
