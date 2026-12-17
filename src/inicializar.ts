@@ -34,7 +34,7 @@ export const USUARIOS_INICIALES: UsuarioInicial[] = [
   },
   {
     username: 'barista',
-    password: 'cafe123',
+    password: process.env.BARISTA_PASSWORD || 'cafe123',
     rol: 'barista',
     nombre: 'Barista',
   },

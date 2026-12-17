@@ -18,6 +18,11 @@
         <small>panel de administración</small>
       </span>
     </a>
+    <nav class="nav">
+      <a href="/">Inicio</a>
+      <a href="/barra.html">Barra</a>
+      <a href="/admin.html" class="nav-admin">Panel</a>
+    </nav>
     <div class="admin-user" id="admin-user"></div>
   </div>
 </header>
@@ -26,25 +31,32 @@
   <div class="wrap">
 
     <!-- ============ LOGIN ============ -->
-    <section class="card login-card" id="vista-login">
+    <section class="card login-card" id="vista-login" hidden>
       <h1>Iniciar sesión</h1>
-      <p class="muted">Acceso al panel de la cafetería.</p>
+      <p class="muted">Acceso al panel de administración de Cafetería Origen.</p>
       <form id="form-login" novalidate>
         <label class="field">
           <span>Usuario</span>
-          <input type="text" id="login-usuario" name="username" required placeholder="admin">
+          <input type="text" id="login-usuario" name="usuario" required placeholder="usuario">
         </label>
         <label class="field">
           <span>Contraseña</span>
-          <input type="password" id="login-password" name="password" required placeholder="••••••••">
+          <input type="password" id="login-password" name="contrasena" required placeholder="••••••••">
         </label>
         <button type="submit" class="btn btn-primary btn-block">Entrar</button>
         <p class="form-feedback" id="login-feedback"></p>
       </form>
-      <p class="muted small">
-        <strong>Usuarios de prueba:</strong> admin/admin ·
-        valentina/origen2024 · barista/cafe123 · mozo/mozo123 · cliente/cliente
+    </section>
+
+    <!-- ============ SIN PERMISOS ============ -->
+    <section class="card login-card" id="vista-sin-permisos" hidden>
+      <h1>Acceso restringido</h1>
+      <p class="muted" id="mensaje-sin-permisos">
+        Necesitás rol de administración para acceder a este panel.
       </p>
+      <button type="button" class="btn btn-ghost btn-block" id="btn-logout-sin-permiso">
+        Cerrar sesión
+      </button>
     </section>
 
     <!-- ============ PANEL ============ -->
@@ -53,128 +65,43 @@
       <div class="panel-head">
         <h1 id="panel-bienvenida">Panel</h1>
         <div class="panel-actions">
-          <button class="btn btn-ghost" id="btn-refrescar">Actualizar</button>
-          <button class="btn btn-ghost" id="btn-logout">Cerrar sesión</button>
+          <button type="button" class="btn btn-ghost" id="btn-refrescar">Actualizar</button>
+          <button type="button" class="btn btn-ghost" id="btn-logout">Cerrar sesión</button>
         </div>
       </div>
 
       <nav class="tabs" id="tabs">
-        <button class="tab is-active" data-vista="resumen">Resumen</button>
-        <button class="tab" data-vista="pedidos">Pedidos</button>
-        <button class="tab" data-vista="productos">Productos</button>
-        <button class="tab" data-vista="reportes">Reportes</button>
-        <button class="tab" data-vista="usuarios">Usuarios</button>
-        <button class="tab" data-vista="herramientas">Herramientas</button>
+        <button type="button" class="tab is-active" data-vista="usuarios">Usuarios</button>
+        <button type="button" class="tab" data-vista="reportes">Reportes</button>
+        <button type="button" class="tab" data-vista="herramientas">Herramientas</button>
       </nav>
 
-      <!-- ---------- RESUMEN ---------- -->
-      <div class="tab-panel is-active" data-panel="resumen">
-        <div class="kpi-grid" id="kpis"></div>
+      <!-- ---------- USUARIOS ---------- -->
+      <div class="tab-panel is-active" data-panel="usuarios">
         <div class="card">
-          <h3>Últimos pedidos</h3>
-          <div class="table-wrap"><table id="tabla-ultimos"></table></div>
-        </div>
-      </div>
-
-      <!-- ---------- PEDIDOS ---------- -->
-      <div class="tab-panel" data-panel="pedidos">
-        <div class="card">
-          <h3>Pedidos de todas las mesas</h3>
-          <div class="table-wrap"><table id="tabla-pedidos"></table></div>
-        </div>
-      </div>
-
-      <!-- ---------- PRODUCTOS ---------- -->
-      <div class="tab-panel" data-panel="productos">
-        <div class="two-col">
-          <div class="card">
-            <h3>Catálogo</h3>
-            <div class="table-wrap"><table id="tabla-productos"></table></div>
-          </div>
-
-          <div class="card">
-            <h3>Alta / edición de producto</h3>
-            <form id="form-producto" novalidate>
-              <input type="hidden" id="producto-id">
-              <label class="field"><span>Nombre</span><input type="text" id="p-nombre" required></label>
-              <div class="grid-2">
-                <label class="field"><span>Tipo</span>
-                  <select id="p-tipo">
-                    <option value="espresso">Espresso</option>
-                    <option value="filtrado">Filtrado</option>
-                    <option value="pasteleria">Pastelería</option>
-                  </select>
-                </label>
-                <label class="field"><span>Origen</span>
-                  <select id="p-variedad">
-                    <option value="">—</option>
-                    <option value="Colombia">Colombia</option>
-                    <option value="Etiopía">Etiopía</option>
-                    <option value="Brasil">Brasil</option>
-                  </select>
-                </label>
-              </div>
-              <div class="grid-3">
-                <label class="field"><span>Tamaño</span>
-                  <select id="p-tamano">
-                    <option value="">—</option>
-                    <option value="Pocillo">Pocillo</option>
-                    <option value="Mediano">Mediano</option>
-                    <option value="Taza grande">Taza grande</option>
-                  </select>
-                </label>
-                <label class="field"><span>Gramos</span><input type="number" id="p-gramos" min="0" step="1"></label>
-                <label class="field"><span>Precio base ($)</span><input type="number" id="p-precio-base" min="0" step="1" value="2500"></label>
-              </div>
-              <label class="field"><span>Precio por gramo ($)</span><input type="number" id="p-precio-gramo" min="0" step="1" value="140"></label>
-              <label class="field"><span>Descripción</span><textarea id="p-descripcion" rows="2"></textarea></label>
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary">Guardar producto</button>
-                <button type="button" class="btn btn-ghost" id="btn-limpiar-producto">Limpiar</button>
-              </div>
-              <p class="form-feedback" id="producto-feedback"></p>
-            </form>
-
-            <h3 class="mt">Subir imagen (logo / foto del menú)</h3>
-            <form id="form-upload" novalidate>
-              <label class="field"><span>Archivo</span><input type="file" id="archivo-subida"></label>
-              <button type="submit" class="btn btn-ghost">Subir archivo</button>
-              <p class="form-feedback" id="upload-feedback"></p>
-            </form>
-          </div>
+          <h3>Usuarios del sistema</h3>
+          <p class="form-feedback" id="usuarios-feedback"></p>
+          <div class="table-wrap" id="tabla-usuarios"></div>
         </div>
       </div>
 
       <!-- ---------- REPORTES ---------- -->
       <div class="tab-panel" data-panel="reportes">
-        <div class="kpi-grid" id="kpis-reportes"></div>
         <div class="card">
           <h3>Ventas por origen</h3>
-          <div class="inline-form">
+          <form class="inline-form" id="form-reporte" novalidate>
             <label class="field">
-              <span>Origen</span>
-              <input type="text" id="reporte-variedad" placeholder="Brasil">
+              <span>Desde</span>
+              <input type="date" id="reporte-desde" name="desde">
             </label>
-            <button class="btn btn-primary" id="btn-reporte-variedad">Consultar</button>
-          </div>
-          <div class="table-wrap"><table id="tabla-ventas"></table></div>
-          <p class="form-feedback" id="reporte-feedback"></p>
-        </div>
-      </div>
-
-      <!-- ---------- USUARIOS ---------- -->
-      <div class="tab-panel" data-panel="usuarios">
-        <div class="card">
-          <h3>Usuarios del sistema</h3>
-          <div class="table-wrap"><table id="tabla-usuarios"></table></div>
-        </div>
-        <div class="card">
-          <h3>Cambiar mi contraseña</h3>
-          <form id="form-password" novalidate>
-            <label class="field"><span>Nueva contraseña</span><input type="password" id="nueva-password" required></label>
-            <button type="submit" class="btn btn-primary">Actualizar contraseña</button>
-            <p class="form-feedback" id="password-feedback"></p>
+            <label class="field">
+              <span>Hasta</span>
+              <input type="date" id="reporte-hasta" name="hasta">
+            </label>
+            <button type="submit" class="btn btn-primary" id="btn-reporte-origen">Consultar</button>
           </form>
+          <p class="form-feedback" id="reporte-feedback"></p>
+          <div class="table-wrap" id="tabla-ventas"></div>
         </div>
       </div>
 
@@ -183,22 +110,34 @@
         <div class="two-col">
           <div class="card">
             <h3>Probar conexión con el proveedor</h3>
-            <p class="muted small">Verifica si el servidor de origen responde. Útil
-              cuando el proveedor cambia de servidor.</p>
+            <p class="muted small">Verifica si uno de los hosts permitidos responde.</p>
             <form id="form-conexion" novalidate>
-              <label class="field"><span>Servidor del proveedor</span>
-                <input type="text" id="conexion-host" placeholder="proveedor.origen.com">
+              <label class="field">
+                <span>Host</span>
+                <input type="text" id="conexion-host" name="host" list="hosts-permitidos" placeholder="localhost">
               </label>
+              <datalist id="hosts-permitidos">
+                <option value="127.0.0.1"></option>
+                <option value="localhost"></option>
+                <option value="google.com"></option>
+                <option value="8.8.8.8"></option>
+              </datalist>
               <button type="submit" class="btn btn-primary">Probar conexión</button>
             </form>
             <pre class="output" id="salida-conexion"></pre>
           </div>
 
           <div class="card">
-            <h3>Diagnóstico del servidor</h3>
-            <p class="muted small">Muestra el estado interno del servidor.</p>
-            <button class="btn btn-ghost" id="btn-diagnostico">Ver diagnóstico</button>
-            <pre class="output" id="salida-diagnostico"></pre>
+            <h3>Subir imagen</h3>
+            <p class="muted small">Sube una imagen validada para el panel de administración.</p>
+            <form id="form-upload" novalidate>
+              <label class="field">
+                <span>Archivo</span>
+                <input type="file" id="archivo-subida" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf">
+              </label>
+              <button type="submit" class="btn btn-primary">Subir imagen</button>
+              <p class="form-feedback" id="upload-feedback"></p>
+            </form>
           </div>
         </div>
       </div>
@@ -207,6 +146,6 @@
   </div>
 </main>
 
-<script src="/js/admin.js"></script>
+<script type="module" src="/js/admin.js"></script>
 </body>
 </html>
