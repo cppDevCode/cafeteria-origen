@@ -65,6 +65,10 @@ export const MENSAJE_CSRF_BLOQUEADO =
   'Operación bloqueada por protección anti-CSRF. Utilizá Content-Type: application/json o una cabecera de preflight permitida.';
 export const MENSAJE_CONTENIDO_JSON_REQUERIDO =
   'Las peticiones POST a /graphql requieren Content-Type: application/json.';
+export const LIMITE_BODY_GRAPHQL = '100kb';
+export const MAX_BYTES_BODY_GRAPHQL = 100 * 1024;
+export const MENSAJE_TAMANO_EXCEDIDO_GRAPHQL =
+  'La solicitud supera el tamaño máximo permitido de 100 KB.';
 
 const CONTENT_TYPES_SIMPLES_SIN_PREFLIGHT: ReadonlySet<string> = new Set([
   'text/plain',
@@ -283,6 +287,46 @@ export function protegerCsrfGraphQL(
   }
 
   next();
+}
+
+interface ErrorTamanoBodyParser {
+  readonly type?: unknown;
+  readonly status?: unknown;
+  readonly statusCode?: unknown;
+}
+
+function esErrorTamanoExcedido(err: unknown): err is ErrorTamanoBodyParser {
+  if (!esObjeto(err)) {
+    return false;
+  }
+  return err.type === 'entity.too.large' || err.status === 413 || err.statusCode === 413;
+}
+
+/**
+ * Middleware de error posterior a `express.json({ limit: LIMITE_BODY_GRAPHQL })`
+ * en `/graphql` (Falla #32): traduce el rechazo de tamaño excedido al contrato
+ * GraphQL en castellano y delega cualquier otro error sin alterarlo.
+ */
+export function manejarErrorTamanoGraphQL(
+  err: unknown,
+  _req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  if (esErrorTamanoExcedido(err)) {
+    res.status(413).json({
+      data: null,
+      errors: [
+        {
+          message: MENSAJE_TAMANO_EXCEDIDO_GRAPHQL,
+          extensions: { code: 'BAD_REQUEST' },
+        },
+      ],
+    });
+    return;
+  }
+
+  next(err);
 }
 
 /**

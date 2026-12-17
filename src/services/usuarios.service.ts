@@ -16,15 +16,6 @@ const SALT_ROUNDS = 12;
  * Consultas parametrizadas y contraseñas hasheadas con bcryptjs.
  */
 
-/** Busca un usuario por nombre de usuario exacto (query parametrizada). */
-export async function buscarPorUsername(username: string): Promise<Usuario | null> {
-  const { rows } = await db.query<Usuario>(
-    'SELECT * FROM usuarios WHERE username = $1',
-    [username]
-  );
-  return rows[0] || null;
-}
-
 /**
  * Autentica a un usuario comparando usuario y hash de contraseña con bcrypt.
  * Devuelve el usuario o null.
@@ -84,16 +75,6 @@ export async function actualizar(id: number | string, cambios: Partial<Usuario>)
   const { rows } = await db.query<Usuario>(
     `UPDATE usuarios SET ${campos.join(', ')} WHERE id = $${i} RETURNING *`,
     valores
-  );
-  return rows[0] || null;
-}
-
-/** Cambia la contraseña de un usuario (se guarda hasheada con bcrypt). */
-export async function cambiarPassword(id: number, nuevaPassword: string): Promise<Usuario | null> {
-  const passwordHash = await bcrypt.hash(nuevaPassword, SALT_ROUNDS);
-  const { rows } = await db.query<Usuario>(
-    'UPDATE usuarios SET password = $1 WHERE id = $2 RETURNING *',
-    [passwordHash, id]
   );
   return rows[0] || null;
 }

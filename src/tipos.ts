@@ -97,10 +97,6 @@ export interface PedidoItem {
   producto_nombre: string;
 }
 
-export interface PedidoConItems extends Pedido {
-  items: PedidoItem[];
-}
-
 /** Fila de la tabla `comentarios`. */
 export interface Comentario {
   id: number;

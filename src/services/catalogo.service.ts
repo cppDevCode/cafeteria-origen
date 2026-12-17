@@ -8,11 +8,9 @@ import {
 import type { DatosProducto, Producto, ProductoConPrecio } from '../tipos';
 import { ErrorValidacion, esEnteroEnRango } from '../validacion';
 
-/** Filtros del menú, tal como llegan en la query string. */
+/** Filtros del menú para consultas de catálogo. */
 export interface FiltrosCatalogo {
   tipo?: string;
-  variedad?: string;
-  q?: string;
   /** GraphQL: igualdad exacta sobre `variedad`. */
   origen?: string;
   /** GraphQL: búsqueda literal (sin distinguir mayúsculas) en nombre y descripción. */
@@ -23,33 +21,20 @@ export interface FiltrosCatalogo {
   limit?: number;
 }
 
-/** Datos que manda el panel de administración al crear o editar. */
+/** Datos de entrada para crear un producto. */
 export type DatosProductoEntrada = Partial<DatosProducto> & { activo?: boolean };
-
-/** Id tal como llega en la URL (texto) o ya convertido. */
-type Id = number | string;
 
 /**
  * Servicio de catálogo.
  *
- * -----------------------------------------------------------------------------
- * FALLA — Inyección SQL (OWASP A03:2021)
- * -----------------------------------------------------------------------------
- * Los filtros del catálogo (tipo, variedad, búsqueda) se concatenan en el
- * texto SQL. Un valor con comillas rompe la consulta y permite modificar su
- * lógica: ampliar el conjunto de resultados, leer otras tablas mediante UNION
- * o incluso borrar datos.
- *
- * Corrección: consultas parametrizadas con $1, $2, ... y listas blancas
- * (validar que `tipo` sea uno de los valores conocidos antes de usarlo).
- * -----------------------------------------------------------------------------
+ * Consultas parametrizadas con $1, $2, ... para prevenir inyección SQL.
  */
 
-/** Lista productos activos aplicando los filtros del menú (REST y GraphQL). */
+/** Lista productos activos aplicando los filtros del menú. */
 export async function listar(
     filtros: FiltrosCatalogo = {}
   ): Promise<ProductoConPrecio[]> {
-    const { tipo, variedad, q, origen, texto, precioMax, limit } = filtros;
+    const { tipo, origen, texto, precioMax, limit } = filtros;
 
     if (limit !== undefined && !esEnteroEnRango(limit, MIN_LIMITE_LISTADO, MAX_LIMITE_LISTADO)) {
       throw new ErrorValidacion(MENSAJE_LIMITE_LISTADO);
@@ -63,19 +48,9 @@ export async function listar(
       sql += ` AND tipo = $${params.length}`;
     }
 
-    if (variedad) {
-      params.push(variedad);
-      sql += ` AND variedad = $${params.length}`;
-    }
-
     if (origen !== undefined) {
       params.push(origen);
       sql += ` AND variedad = $${params.length}`;
-    }
-
-    if (q) {
-      params.push(`%${q}%`);
-      sql += ` AND (nombre ILIKE $${params.length} OR descripcion ILIKE $${params.length})`;
     }
 
     if (texto !== undefined) {
@@ -139,22 +114,6 @@ export async function obtenerActivo(id: number): Promise<ProductoConPrecio | nul
 
   return { ...rows[0], precio: calcularPrecio(rows[0]) };
 }
-/** Obtiene un producto por id. */
-export async function obtener(
-    id: Id
-  ): Promise<ProductoConPrecio | null> {
-    const { rows } = await db.query<Producto>(
-      'SELECT * FROM productos WHERE id = $1',
-      [id]
-    );
-
-    if (!rows[0]) return null;
-
-    return {
-      ...rows[0],
-      precio: calcularPrecio(rows[0]),
-    };
-}
 
 /** Obtiene múltiples productos por id en una sola consulta parametrizada (incluye inactivos para pedidos históricos). */
 export async function obtenerProductosPorIds(
@@ -191,43 +150,11 @@ export async function crear(datos: DatosProductoEntrada): Promise<Producto> {
   return rows[0];
 }
 
-/** Actualiza un producto. */
-export async function actualizar(id: Id, datos: DatosProductoEntrada): Promise<Producto | null> {
-  const { rows } = await db.query<Producto>(
-    `UPDATE productos
-        SET nombre = $1, tipo = $2, variedad = $3, tamano = $4, gramos = $5,
-            precio_base = $6, precio_por_gramo = $7, descripcion = $8, activo = $9
-      WHERE id = $10
-      RETURNING *`,
-    [
-      datos.nombre,
-      datos.tipo,
-      datos.variedad || null,
-      datos.tamano || null,
-      datos.gramos ?? null,
-      datos.precio_base ?? 0,
-      datos.precio_por_gramo ?? 0,
-      datos.descripcion || '',
-      datos.activo !== false,
-      id,
-    ]
-  );
-  return rows[0] || null;
-}
-
 /** Elimina (desactiva) un producto. */
-export async function eliminar(id: Id): Promise<Producto | null> {
+export async function eliminar(id: number | string): Promise<Producto | null> {
   const { rows } = await db.query<Producto>(
     'UPDATE productos SET activo = false WHERE id = $1 RETURNING *',
     [id]
   );
   return rows[0] || null;
-}
-
-/** Lista las variedades disponibles en el catálogo. */
-export async function variedades(): Promise<string[]> {
-  const { rows } = await db.query<{ variedad: string }>(
-    "SELECT DISTINCT variedad FROM productos WHERE variedad IS NOT NULL ORDER BY variedad"
-  );
-  return rows.map((r) => r.variedad);
 }
