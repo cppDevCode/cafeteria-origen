@@ -10,6 +10,7 @@ import {
   registrarFalloRateLimitLogin,
   verificarRateLimitLogin,
 } from '../rate-limit';
+import { esEntornoProduccion } from '../seguridad';
 import type {
   Resolvers,
   Rol as RolGraphQL,
@@ -110,7 +111,7 @@ export const usuarioResolvers: Resolvers<ContextoGraphQL> = {
         context.res.clearCookie('sid', {
           path: '/',
           httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
+          secure: esEntornoProduccion(),
           sameSite: 'lax',
         });
       }

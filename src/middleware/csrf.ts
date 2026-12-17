@@ -8,14 +8,6 @@ function obtenerTokenDeSesion(req: Request): string | undefined {
   return sesion.csrfToken;
 }
 
-export function generarTokenCsrf(req: Request, res: Response, next: NextFunction): void {
-  const sesion = obtenerSesion(req);
-  if (sesion && !sesion.csrfToken) {
-    sesion.csrfToken = randomBytes(32).toString('hex');
-  }
-  next();
-}
-
 export function obtenerTokenCsrf(req: Request, res: Response): void {
   const sesion = obtenerSesion(req);
 
@@ -35,7 +27,7 @@ export function obtenerTokenCsrf(req: Request, res: Response): void {
 export function validarCsrf(req: Request, res: Response, next: NextFunction): void {
   const metodo = req.method.toUpperCase();
 
-  if (['GET', 'HEAD', 'OPTIONS'].includes(metodo) || req.path === '/api/auth/login') {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(metodo)) {
     next();
     return;
   }

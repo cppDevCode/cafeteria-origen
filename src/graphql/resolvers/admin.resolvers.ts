@@ -32,6 +32,8 @@ export const MENSAJE_AUTOCAMBIO_ROL = 'No podés modificar tu propio rol.';
 export const MENSAJE_USUARIO_NO_ENCONTRADO = 'El usuario solicitado no existe.';
 export const MENSAJE_ROL_INVALIDO = 'El rol indicado no es válido.';
 
+const ROLES_ADMIN = ['admin'] as const;
+
 const MAPA_ROL_DOMINIO: Readonly<Record<RolGraphQL, RolDominio>> = {
   ADMIN: 'admin',
   BARISTA: 'barista',
@@ -90,7 +92,7 @@ export const esquemaProbarConexion = z.object({
 export const adminResolvers: Resolvers<ContextoGraphQL> = {
   Query: {
     usuarios: async (_parent, args, context) => {
-      exigirRol(context, ['admin']);
+      exigirRol(context, ROLES_ADMIN);
       const limit = validarConZod(esquemaLimiteListado, args.limit) ?? LIMITE_LISTADO_DEFECTO;
       try {
         const lista = await usuariosService.listar(limit);
@@ -103,7 +105,7 @@ export const adminResolvers: Resolvers<ContextoGraphQL> = {
       }
     },
     reportePorOrigen: async (_parent, args, context) => {
-      exigirRol(context, ['admin']);
+      exigirRol(context, ROLES_ADMIN);
       const { desde, hasta } = validarConZod(esquemaReportePorOrigen, args);
       try {
         return await reportePorOrigen(desde, hasta);
@@ -117,7 +119,7 @@ export const adminResolvers: Resolvers<ContextoGraphQL> = {
   },
   Mutation: {
     cambiarRol: async (_parent, args, context) => {
-      const usuarioAdmin = exigirRol(context, ['admin']);
+      const usuarioAdmin = exigirRol(context, ROLES_ADMIN);
       const { usuarioId, rol } = validarConZod(esquemaCambiarRol, args);
       const idNumerico = Number(usuarioId);
 
@@ -142,7 +144,7 @@ export const adminResolvers: Resolvers<ContextoGraphQL> = {
       }
     },
     probarConexion: async (_parent, args, context) => {
-      exigirRol(context, ['admin']);
+      exigirRol(context, ROLES_ADMIN);
       const { host } = validarConZod(esquemaProbarConexion, args);
       try {
         return await probarConexion(host);
