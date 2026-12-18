@@ -200,6 +200,7 @@ El proyecto aplica **Spec-Driven Development (SDD)** seguido de **Test-Driven De
 - [`AGENTS.md`](AGENTS.md) — Constitución técnica, arquitectura GraphQL, contrato de errores y reglas de seguridad.
 - [`SEGURIDAD-GRAPHQL.md`](SEGURIDAD-GRAPHQL.md) — Análisis, observación en `localhost`, correcciones, tests y reflexión de fallas #25 a #32.
 - [`USO-DE-IA.md`](USO-DE-IA.md) — Registro crítico de intervenciones reales con agentes IA.
+- [`REST-VS-GRAPHQL.md`](REST-VS-GRAPHQL.md) — Comparativa técnica entre REST y GraphQL (caché HTTP, códigos de estado, subida de archivos y mediciones).
 - [`docs/sesiones/`](docs/sesiones/) — Sesiones exportadas de especificación, TDD y seguridad.
 - [`VULNERABILIDADES.md`](VULNERABILIDADES.md) — Inventario de referencia de las 24 fallas base del TP4.
 
@@ -207,7 +208,126 @@ El proyecto aplica **Spec-Driven Development (SDD)** seguido de **Test-Driven De
 
 ## Esquema SDL final
 
-<!-- Sección reservada para Ola 5 — Marianela Belardinelli (docs/023-cierre-belardinelli) -->
+El contrato completo de la API vive en [`src/graphql/schema.graphql`](src/graphql/schema.graphql) como **única fuente de verdad** (`npm run codegen` sincroniza los tipos TypeScript en [`src/graphql/generated/types.ts`](src/graphql/generated/types.ts)):
+
+```graphql
+enum TipoProducto {
+  EXPRESO
+  FILTRADO
+  PASTELERIA
+}
+
+enum EstadoPedido {
+  PENDIENTE
+  EN_PREPARACION
+  LISTO
+  ENTREGADO
+  CANCELADO
+}
+
+enum Rol {
+  ADMIN
+  BARISTA
+  MOZO
+  CLIENTE
+}
+
+type Variedad {
+  nombre: String!
+  descripcion: String!
+}
+
+type Producto {
+  id: ID!
+  tipo: TipoProducto!
+  nombre: String!
+  tamanio: String
+  gramosCafe: Int
+  variedad: Variedad
+  precio: Int!
+}
+
+type ItemPedido {
+  producto: Producto!
+  cantidad: Int!
+  subtotal: Int!
+}
+
+type Mesa {
+  id: ID!
+  numero: Int!
+  pedidos(estado: EstadoPedido, limit: Int): [Pedido!]!
+}
+
+type Pedido {
+  id: ID!
+  mesa: Mesa
+  estado: EstadoPedido!
+  items: [ItemPedido!]!
+  total: Int!
+  creadoEn: String!
+}
+
+type Resena {
+  id: ID!
+  autor: String!
+  texto: String!
+  puntaje: Int!
+  creadaEn: String!
+}
+
+type Usuario {
+  id: ID!
+  usuario: String!
+  rol: Rol!
+}
+
+type ReporteOrigen {
+  origen: String!
+  unidades: Int!
+  facturado: Int!
+}
+
+input FiltroProductos {
+  tipo: TipoProducto
+  origen: String
+  texto: String
+  precioMax: Int
+}
+
+input ItemPedidoInput {
+  productoId: ID!
+  cantidad: Int!
+}
+
+input NuevoPedidoInput {
+  mesaId: Int
+  items: [ItemPedidoInput!]!
+}
+
+type Query {
+  productos(filtro: FiltroProductos, limit: Int): [Producto!]!
+  producto(id: ID!): Producto
+  pedido(id: ID!): Pedido
+  pedidos(mesaId: Int, estado: EstadoPedido, limit: Int): [Pedido!]!
+  resenas(limit: Int): [Resena!]!
+  reportePorOrigen(desde: String, hasta: String): [ReporteOrigen!]!
+  usuarios(limit: Int): [Usuario!]!
+  yo: Usuario
+}
+
+type Mutation {
+  login(usuario: String!, contrasena: String!): Usuario!
+  logout: Boolean!
+  crearPedido(input: NuevoPedidoInput!): Pedido!
+  cambiarEstadoPedido(id: ID!, estado: EstadoPedido!): Pedido!
+  crearResena(texto: String!, puntaje: Int!): Resena!
+  cambiarRol(usuarioId: ID!, rol: Rol!): Usuario!
+  probarConexion(host: String!): Boolean!
+}
+```
+
+> **Extensión condicional exclusiva de pruebas (`NODE_ENV === 'test'`):** cuando el servidor se inicia en entorno de test (`src/graphql/servidor.ts` y `src/graphql/resolvers/test.resolvers.ts`), el esquema extiende `Mutation` con `resetear: Boolean!` y `sembrar: Boolean!` para las pruebas E2E de Playwright. Estas mutaciones **nunca** se registran en `development` ni en `production`.
 
 ---
 
