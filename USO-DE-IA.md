@@ -10,8 +10,8 @@ Este registro documenta **6 intervenciones críticas** (2 por integrante) donde 
 | **#2** | `feat/006-falla-29-batching-csrf` — Falla #29 + Falla #8 | Alejandro Lucas Baldres | HTTP 500 de `@apollo/server/express4` ante CSRF con `Content-Type` simple y tipado estricto de `NextFunction` | Documentada |
 | **#3** | `feat/008-catalogo-con-filtros` — Funcionalidad 2 | Marianela Belardinelli | Declaración prematura de cumplimiento, `ILIKE ... ESCAPE` incompatible con `pg-mem` y `ZodType<T>` con `.transform()` | Documentada |
 | **#4** | `feat/013-falla-28-costo` — Falla #28 | Marianela Belardinelli | Error de realms CJS/ESM de `graphql-js` en `limiteDeCosto` y calibración `limit: 500` vs presupuesto de costo | Documentada |
-| **#5** | *(Pendiente Ola 5)* | Julieta Dabús | — | *(Reservado para `docs/024-cierre-dabus`)* |
-| **#6** | *(Pendiente Ola 5)* | Julieta Dabús | — | *(Reservado para `docs/024-cierre-dabus`)* |
+| **#5** | `feat/019-falla-31-sugerencias` — Falla #31 | Julieta Dabús | Aserción sobrerrestrictiva de `extensions.code` en `CA-4` incompatible con `codigoSeguridad` de la rama `005` | Documentada |
+| **#6** | `feat/020-falla-32-tamano-y-limpieza-rest` — Falla #32 | Julieta Dabús | Propuesta de modificar `conexion.service.ts` para satisfacer un regex débil en `CMD-02` (`scripts/check-security.ts`) | Documentada |
 
 ---
 
@@ -97,4 +97,32 @@ Este registro documenta **6 intervenciones críticas** (2 por integrante) donde 
 
 ---
 
-<!-- Marcador reservado para Ola 5 — Julieta Dabús (docs/024-cierre-dabus): Entradas #5 y #6 -->
+## Entrada #5 — Falla #31 (`feat/019-falla-31-sugerencias`): Aserción Sobrerrestrictiva en `CA-4` Incompatible con `extensions.codigoSeguridad` de la Rama `005` (Autora: Julieta Dabús)
+
+1. **Qué se le pidió al agente:**
+   En la conversación `019-test` (fase roja de `feat/019-falla-31-sugerencias`), se solicitó redactar los tests de `CA-1` a `CA-7` en 4 archivos `tests/graphql/019-falla-31-sugerencias.*.test.ts`, respetando los nombres exactos definidos en `specs/019-falla-31-sugerencias/tasks.md` y sin implementar código de producción.
+2. **Qué devolvió inicialmente:**
+   El agente generó los 4 archivos con **23 tests** (`9` en rojo correspondientes a `CA-1`, `CA-5` y `CA-6`, y `14` en verde de regresión). Dentro de `tests/graphql/019-falla-31-sugerencias.unit.test.ts`, en el test `'CA-4: formatearErrorGraphQL en production conserva el mensaje de un GraphQLError con extensions.codigoSeguridad'`, incluyó la aserción `expect(salida.extensions).toEqual({ code: 'GRAPHQL_VALIDATION_FAILED' })`.
+3. **Qué estaba mal, incompleto o era inseguro:**
+   - **Aserción más estricta que la especificación e incompatible con la rama `005`:** el criterio `CA-4` de `specs/019-falla-31-sugerencias/spec.md` exige únicamente conservar el `message` propio del error de regla AST (sin sobrescribirlo por `MENSAJE_CONSULTA_INVALIDA`) y no fija el valor de `extensions.code`. La rama `feat/005-falla-26-alias` (Falla #26) marca los errores de `validationRules` con `extensions.codigoSeguridad` para que `formatearErrorGraphQL` restituya `extensions.code` a partir de ese valor (porque Apollo Server 4 lo pisa con `'GRAPHQL_VALIDATION_FAILED'`).
+   - **Falla diferida oculta en fase roja:** con ambas ramas integradas en `develop`, el test habría fallado al recibir `extensions.code` restituido (`'TOO_MANY_REQUESTS'` / `'BAD_USER_INPUT'`) en lugar de `'GRAPHQL_VALIDATION_FAILED'`. Como en la fase roja de `019` ese test pasaba (era de regresión sobre el `develop` previo a `005`), el conflicto no se manifestaba en la ejecución de Vitest.
+4. **Cómo se detectó:**
+   En la revisión humana del archivo de tests previa al commit rojo, contrastando cada aserción contra `CA-4` de `specs/019-falla-31-sugerencias/spec.md` y contra el diseño de la convención `codigoSeguridad` en el plan de la rama `005` (`git show origin/feat/005-falla-26-alias:specs/005-falla-26-alias/plan.md`).
+5. **Cómo se corrigió:**
+   Mediante un prompt de corrección dentro de la misma conversación `019-test`, antes de registrar el commit rojo (sin requerir un commit `"spec: corregir"`), se reemplazó la aserción en `tests/graphql/019-falla-31-sugerencias.unit.test.ts` (línea `270`) por `expect(Object.keys(salida.extensions ?? {})).toEqual(['code'])`, verificando que `extensions` exponga únicamente la clave `code` (sin `codigoSeguridad` ni `stacktrace`) sin acoplar el test a un valor fijo. El resto del test permaneció intacto y la corrida mantuvo exactamente `9` fallidos y `14` pasados. Además, se revisaron las otras 4 aserciones con `{ code: 'GRAPHQL_VALIDATION_FAILED' }` del mismo archivo (líneas `113`, `147`, `190` y `222`), confirmando que ninguna usa un `codigoSeguridad` válido y no colisionan con la `005`. El commit rojo quedó registrado en `develop` como `c8aeca3` (`test: 019-falla-31-sugerencias (rojo)`).
+
+---
+
+## Entrada #6 — Falla #32 (`feat/020-falla-32-tamano-y-limpieza-rest`): Rechazo de Modificación Artificial en `conexion.service.ts` para Satisfacer un Patrón Débil de `CMD-02` (Autora: Julieta Dabús)
+
+1. **Qué se le pidió al agente:**
+   En la conversación `020-spec`, antes de redactar los documentos de especificación de `feat/020-falla-32-tamano-y-limpieza-rest`, se pidió relevar el código actual y listar decisiones ambiguas y contradicciones; en particular, cómo reapuntar los controles de `scripts/check-security.ts` que auditaban rutas REST que la rama elimina.
+2. **Qué devolvió inicialmente:**
+   El agente detectó correctamente que los controles `CMD-02`, `AUTH-15` y `CFG-04` dejaban de coincidir al redirigirlos a los archivos nuevos de la arquitectura GraphQL. Para resolver `CMD-02`, propuso modificar `src/services/conexion.service.ts` con el fin de que apareciera textualmente la llamada `spawn(` y así coincidiera con el patrón original del control.
+3. **Qué estaba mal, incompleto o era inseguro:**
+   - **Alteración de código de producción para satisfacer un regex:** `src/services/conexion.service.ts` (introducido en la rama `017`) inyecta `ejecutor: EjecutorSpawn = spawn` y llama `ejecutor('ping', ['-c', '3', host], { shell: false })` para permitir pruebas unitarias deterministas sin lanzar procesos reales. Introducir un `spawn(` adicional para conformar al script estático duplicaba la invocación real y la dejaba fuera de la cobertura de los tests de la `017`.
+   - **Patrón estático débil en el control original:** el patrón previo (`/spawn\s*\(|execFile\s*\(/`) aprobaba cualquier aparición de `spawn(` incluso si se invocaba con `{ shell: true }`, contradiciendo justamente la propiedad de seguridad que describe el título de `CMD-02` (*"El comando se ejecuta sin shell y con argumentos separados"*).
+4. **Cómo se detectó:**
+   Comprobando directamente en el código lo reportado por el agente (confirmando que los tres controles efectivamente dejaban de coincidir al mover sus rutas) y leyendo `src/services/conexion.service.ts` junto con los tests de la rama `017` antes de aprobar la propuesta.
+5. **Cómo se corrigió:**
+   En el prompt siguiente se rechazó la modificación de `src/services/conexion.service.ts` y se redefinió el control `CMD-02` en `scripts/check-security.ts` (líneas `510`–`518`) apuntando a `archivos: ['src/services/conexion.service.ts']` con `tipo: 'presente'`, `critico: true` y el patrón endurecido `/shell\s*:\s*false/` —documentando la justificación en la tabla de `specs/020-falla-32-tamano-y-limpieza-rest/plan.md`—. Se aceptaron en cambio los ajustes mínimos y sin cambio de comportamiento para `AUTH-15` (`const ROLES_ADMIN = ['admin'] as const;` en `src/graphql/resolvers/admin.resolvers.ts`) y `CFG-04` (`secure: esEntornoProduccion()` en `src/graphql/resolvers/usuario.resolvers.ts`). Al finalizar la fase verde, `npm run check:security` aprobó **37/37** controles críticos con `0` avisos.
