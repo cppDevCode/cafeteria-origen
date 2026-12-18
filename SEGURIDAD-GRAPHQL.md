@@ -10,8 +10,8 @@
 |---|---|---|---|
 | **#25** | Introspección y exploradores interactivos abiertos en producción | `feat/004-falla-25-introspeccion` — Alejandro Lucas Baldres | Documentada en este archivo |
 | **#26** | Abuso de alias y fuerza bruta por intento en `Mutation.login` (junto con Falla #12 TP4) | `feat/005-falla-26-alias` — Alejandro Lucas Baldres | Documentada en este archivo |
-| **#27** | Consultas profundas / cíclicas sin límite de profundidad | `feat/012-falla-27-profundidad` — Marianela Belardinelli | *(Reservado para `docs/023-cierre-belardinelli`)* |
-| **#28** | Consultas costosas sin límite de complejidad ni paginación acotada | `feat/013-falla-28-costo` — Marianela Belardinelli | *(Reservado para `docs/023-cierre-belardinelli`)* |
+| **#27** | Consultas profundas / cíclicas sin límite de profundidad | `feat/012-falla-27-profundidad` — Marianela Belardinelli | Documentada en este archivo |
+| **#28** | Consultas costosas sin límite de complejidad ni paginación acotada | `feat/013-falla-28-costo` — Marianela Belardinelli | Documentada en este archivo |
 | **#29** | Batching HTTP sin límite y prevención CSRF en GraphQL (junto con Falla #8 TP4) | `feat/006-falla-29-batching-csrf` — Alejandro Lucas Baldres | Documentada en este archivo |
 | **#30** | Autorización por campo ausente en relaciones sensibles (`Mesa.pedidos`) | `feat/018-falla-30-auth-campo` — Julieta Dabús | *(Reservado para `docs/024-cierre-dabus`)* |
 | **#31** | Sugerencias automáticas del esquema (`Did you mean ...`) en producción | `feat/019-falla-31-sugerencias` — Julieta Dabús | *(Reservado para `docs/024-cierre-dabus`)* |
@@ -137,6 +137,80 @@
 
 ---
 
-<!-- Marcador reservado para Ola 5 — Marianela Belardinelli (docs/023-cierre-belardinelli): Fallas #27 y #28 -->
+## Falla #27 — Consultas Profundas / Cíclicas sin Límite de Profundidad
+
+- **Qué es y qué ataque habilita:**
+  El grafo de tipos de GraphQL permite relaciones bidireccionales legítimas entre entidades del dominio —en Cafetería Origen, `Pedido.mesa -> Mesa` y `Mesa.pedidos -> [Pedido!]!`, además de relaciones anidadas como `Pedido.items -> ItemPedido.producto -> Producto.variedad`—. Sin una regla estática de profundidad máxima sobre el AST, un atacante puede construir una consulta cíclica arbitrariamente profunda (`pedido -> mesa -> pedidos -> mesa -> ...`) o disimular ese anidamiento mediante fragmentos nombrados e *inline* (`...NivelMesa`, `... on Pedido`). Aunque el payload HTTP ocupe pocos cientos de bytes, su ejecución desencadena un crecimiento exponencial de resoluciones en memoria, llamadas a PostgreSQL y serialización JSON, provocando **Denegación de Servicio (DoS)** por agotamiento de CPU y RAM.
+- **Cómo se observó manualmente en `localhost`:**
+  1. Antes de registrar la regla AST en `validationRules`, al enviar contra `POST /graphql` en `localhost` una consulta cíclica de 7 niveles (`pedido(id: "1") { mesa { pedidos { mesa { pedidos { mesa { id } } } } } }`), el documento superaba la etapa de validación de `graphql-js` y comenzaba a ejecutar resolvers y consultas sobre la base de datos.
+  2. Lo mismo ocurría al ocultar los niveles extra dentro de fragmentos nombrados (`fragment CicloMesa on Mesa { pedidos { mesa { ... } } }`), o al adjuntar un árbol de selección de 7 niveles como respuesta de una mutación `crearPedido`, lo que incluso llegaba a insertar el pedido antes de resolver la selección profunda.
+- **Cómo se corrigió:**
+  - **Regla AST `limiteDeProfundidad(MAX_PROFUNDIDAD_CONSULTA)` (`src/graphql/seguridad.ts`):** fijada en `MAX_PROFUNDIDAD_CONSULTA = 6` y registrada en `validationRules` dentro de `crearServidorApollo` (`src/graphql/servidor.ts`), evaluándose antes de construir resolvers o tocar PostgreSQL.
+  - **Cálculo real expandiendo fragmentos (`calcularProfundidadSeleccion`):**
+    - Recorre cada `OperationDefinition` del documento (queries, mutaciones y documentos con múltiples operaciones).
+    - Incrementa el nivel únicamente al atravesar campos (`Kind.FIELD`), mientras que los fragmentos *inline* (`Kind.INLINE_FRAGMENT`) y los spreads de fragmentos nombrados (`Kind.FRAGMENT_SPREAD`) se expanden manteniendo `nivelActual` para medir la profundidad efectiva real sin falsos positivos ni evasiones.
+    - Mantiene un `ReadonlySet<string>` inmutable por rama (`fragmentosEnCurso`) que corta fragmentos cíclicos sin producir desbordamiento de pila (`RangeError: Maximum call stack size exceeded`).
+  - **Contrato de errores consistente (`formatearErrorGraphQL`):** al superar los `6` niveles, la regla emite `MENSAJE_LIMITE_PROFUNDIDAD` (`"La consulta supera la profundidad máxima permitida de 6 niveles."`) con `extensions: { code: 'BAD_USER_INPUT', codigoSeguridad: 'BAD_USER_INPUT' }`. `formatearErrorGraphQL` restituye `extensions.code: 'BAD_USER_INPUT'` (evitando que Apollo Server 4 lo pise con `GRAPHQL_VALIDATION_FAILED`), elimina `codigoSeguridad` y `stacktrace`, y preserva el mensaje controlado incluso cuando `NODE_ENV === 'production'`.
+- **Qué test la cubre:**
+  - `tests/graphql/012-falla-27-profundidad.unit.test.ts`:
+    - `it('CA-1: limiteDeProfundidad(6) acepta consultas de hasta 6 niveles de profundidad')`
+    - `it('CA-2: limiteDeProfundidad(6) rechaza consulta ciclica de 7 niveles con BAD_USER_INPUT')`
+    - `it('CA-3: limiteDeProfundidad(6) expande fragmentos nombrados e inline y rechaza profundidad efectiva mayor a 6')`
+    - `it('CA-4: limiteDeProfundidad(6) corta fragmentos ciclicos sin desbordamiento de pila')`
+    - `it('CA-5: limiteDeProfundidad(6) rechaza mutaciones profundas y documentos con varias operaciones si alguna supera 6 niveles')`
+  - `tests/graphql/012-falla-27-profundidad.resolver.test.ts`:
+    - `it('CA-1: executeOperation permite consulta legitima de 5 niveles y en el limite exacto de 6 niveles')`
+    - `it('CA-2: executeOperation rechaza consulta ciclica de 7 niveles con BAD_USER_INPUT sin tocar la base')`
+    - `it('CA-3: executeOperation rechaza profundidad mayor a 6 oculta en fragmentos nombrados e inline sin tocar la base')`
+    - `it('CA-5: executeOperation rechaza mutacion crearPedido con seleccion de 7 niveles sin insertar en la base')`
+    - `it('CA-6: executeOperation en production preserva BAD_USER_INPUT y mensaje en castellano sin filtrar metadatos')`
+  - `tests/graphql/012-falla-27-profundidad.http.test.ts`:
+    - `it('CA-1: POST /graphql ejecuta consulta legitima de 5 niveles sobre pedido con variedad')`
+    - `it('CA-2: POST /graphql rechaza consulta ciclica de 7 niveles con BAD_USER_INPUT sin tocar la base ni exponer codigoSeguridad')`
+    - `it('CA-3: POST /graphql rechaza consulta profunda oculta en fragmentos con BAD_USER_INPUT')`
+    - `it('CA-6: POST /graphql en production rechaza consulta profunda con BAD_USER_INPUT sin revelar el esquema')`
+- **Reflexión para un proyecto real en producción:**
+  Un límite de profundidad fija (`MAX_DEPTH = 6`) neutraliza consultas cíclicas profundas, pero no detiene consultas **anchas** (muchos campos y listados en pocos niveles), por lo que en producción debe combinarse siempre con análisis de costo/complejidad (Falla #28), paginación acotada y **Persisted Queries / Safelisting** para clientes propios. Además, si el esquema evoluciona hacia federación o agrega tipos intermedios (como paginación *Relay Connections*: `edges -> node`), el umbral debe calibrarse contra todas las operaciones reales del frontend en CI y monitorearse con métricas de profundidad por operación antes de endurecerlo.
+
+---
+
+## Falla #28 — Consultas Costosas sin Límite de Complejidad ni Paginación Acotada
+
+- **Qué es y qué ataque habilita:**
+  Una consulta GraphQL puede respetar perfectamente el límite de profundidad de 6 niveles y el de 5 alias, y aun así resultar extremadamente costosa para el servidor si combina en una sola operación múltiples listados raíz pesados (`productos`, `pedidos`, `resenas`, `usuarios`), relaciones anidadas en cascada (`pedidos -> items -> producto -> variedad`, `pedidos -> mesa -> pedidos`) o argumentos de paginación desmedidos (`limit: 500` o sin tope). Sin un presupuesto estático de complejidad por operación y sin paginación acotada en el esquema y los servicios, una sola petición HTTP puede amplificar exponencialmente el volumen de filas leídas de PostgreSQL, la memoria consumida en resolvers/DataLoaders y el tamaño de la respuesta JSON (**DoS por amplificación de costo**).
+- **Cómo se observó manualmente en `localhost`:**
+  1. Antes de incorporar el análisis de costo y el argumento `limit`, una consulta de apenas 4–5 niveles que combinaba `pedidos { mesa { pedidos { items { producto { variedad { nombre descripcion } } } } } }` junto con `productos`, `resenas` y `usuarios` (o expandida mediante fragmentos nombrados repetidos) pasaba validación sin restricciones y ejecutaba todos los listados completos en una sola petición.
+  2. Tampoco existía un argumento `limit` validado en las consultas de listado, de modo que todas las tablas crecientes (`pedidos`, `resenas`, `usuarios`, `productos`) retornaban el conjunto completo sin tope superior, y al exponer `limit` sin validación estricta un cliente podía solicitar `limit: 500` o valores negativos/cero.
+- **Cómo se corrigió:**
+  - **Análisis estático de costo por operación (`limiteDeCosto(MAX_COSTO_CONSULTA)` en `src/graphql/seguridad.ts`):**
+    - Registrado en `validationRules` de `crearServidorApollo` (`src/graphql/servidor.ts`) con presupuesto `MAX_COSTO_CONSULTA = 1000` y ponderaciones explícitas (`COSTO_CAMPO_ESCALAR = 1`, `COSTO_CAMPO_OBJETO = 2`, `COSTO_BASE_LISTA = 5`, `FACTOR_LISTA_DEFECTO = 10`, `FACTOR_LISTA_CORTA = 5`).
+    - `calcularCostoSeleccion` inspecciona los tipos reales del esquema mediante guardas estructurales y `Symbol.toStringTag` compatibles entre realms CJS/ESM (`esTipoNoNulo`, `esTipoLista`, `desenvolverTipoSinNulo`, `desenvolverTipoNombrado`, `tieneCamposGraphQL`), multiplica el costo de subárboles de listas (`COSTO_BASE_LISTA + factor * costoHijos`) usando `Math.ceil(limit / 5)` cuando el literal `limit` está en `1..100` (o `FACTOR_LISTA_DEFECTO` si se omite/supera el rango, permitiendo que `limit: 500` en consultas simples llegue a Zod y responda `BAD_USER_INPUT`), expande fragmentos *inline* y nombrados repetidos, y corta fragmentos cíclicos con `fragmentosEnCurso`.
+    - Al exceder `1000`, rechaza la operación antes de ejecutar resolvers o tocar PostgreSQL con `MENSAJE_LIMITE_COSTO` (`"La consulta supera el presupuesto máximo de costo permitido."`) y `extensions: { code: 'TOO_MANY_REQUESTS', codigoSeguridad: 'TOO_MANY_REQUESTS' }`, restituido por `formatearErrorGraphQL` en todos los entornos (incluido `production`).
+  - **Paginación acotada en contrato SDL, validación Zod y servicios:**
+    - Se agregó `limit: Int` en `src/graphql/schema.graphql` para `Query.productos`, `Query.pedidos`, `Query.resenas`, `Query.usuarios` y `Mesa.pedidos`, regenerando tipos con `npm run codegen`.
+    - Se definió `esquemaLimiteListado` (`src/graphql/seguridad.ts`, entero entre `MIN_LIMITE_LISTADO = 1` y `MAX_LIMITE_LISTADO = 100`, con `LIMITE_LISTADO_DEFECTO = 50` y mensaje en castellano `MENSAJE_LIMITE_LISTADO` sin reflejar la entrada), validado en resolvers (después de los guards de autenticación/rol en consultas protegidas como `usuarios` o `pedidos`).
+    - Los servicios (`catalogo.service.ts`, `comentarios.service.ts`, `usuarios.service.ts`, `pedidos.service.ts`) aplican el límite con parámetros SQL (`LIMIT $n`) o recorte final tras el filtro en memoria `precioMax` (`catalogo.service.ts`).
+- **Qué test la cubre:**
+  - `tests/graphql/013-falla-28-costo.unit.test.ts`:
+    - `it('CA-1: limiteDeCosto(1000) rechaza consulta con listados anidados y multiples listados pesados con TOO_MANY_REQUESTS')`
+    - `it('CA-2: limiteDeCosto(1000) acepta consultas legitimas del dominio incluyendo ColaDeLaBarra')`
+    - `it('CA-3: limiteDeCosto(1000) contabiliza fragmentos nombrados repetidos e inline y corta fragmentos ciclicos sin desbordamiento')`
+    - `it('CA-4: esquemaLimiteListado rechaza valores fuera de 1..100 y decimales sin reflejar la entrada')`
+  - `tests/graphql/013-falla-28-costo.resolver.test.ts`:
+    - `it('CA-1: executeOperation rechaza consulta costosa con TOO_MANY_REQUESTS sin tocar la base ni exponer codigoSeguridad')`
+    - `it('CA-2: executeOperation permite consultas legitimas de catalogo, pedido completo y listado con limit valido')`
+    - `it('CA-3: executeOperation rechaza costo excesivo oculto en fragmentos nombrados repetidos sin tocar la base')`
+    - `it('CA-4: executeOperation rechaza limit 500, 101, 0 y negativo con BAD_USER_INPUT en productos, resenas y usuarios')`
+    - `it('CA-5: executeOperation aplica limit valido tras filtros de productos y en resenas y usuarios')`
+    - `it('CA-6: executeOperation en production preserva TOO_MANY_REQUESTS y mantiene orden de autorizacion en usuarios')`
+  - `tests/graphql/013-falla-28-costo.http.test.ts`:
+    - `it('CA-1: POST /graphql rechaza consulta costosa con TOO_MANY_REQUESTS sin tocar la base')`
+    - `it('CA-4: POST /graphql rechaza limit 500 y limit decimal con BAD_USER_INPUT sin reflejar la entrada')`
+    - `it('CA-5: POST /graphql respeta limit valido en productos y resenas con HTTP 200')`
+    - `it('CA-6: POST /graphql en production rechaza consulta costosa con TOO_MANY_REQUESTS sin revelar el esquema')`
+- **Reflexión para un proyecto real en producción:**
+  El análisis estático en AST protege el servidor antes de ejecutar SQL, pero desconoce variables resueltas dinámicamente en tiempo de ejecución si el cliente pasa `$limit` como variable JSON; en un entorno productivo de alto tráfico conviene complementar esta regla evaluando también `variableValues` (p. ej. mediante un plugin `didResolveOperation` de Apollo Server), incorporar **paginación por cursor** (`after`/`first`) en lugar de offsets simples sobre tablas grandes, asignar presupuestos de costo **diferenciados por rol o token** (por ejemplo, un límite menor para clientes anónimos y mayor para reportes administrativos con rate limiting por costo acumulado en Redis), y fijar `statement_timeout` en PostgreSQL como última línea de defensa.
+
+---
 
 <!-- Marcador reservado para Ola 5 — Julieta Dabús (docs/024-cierre-dabus): Fallas #30, #31 y #32 -->
