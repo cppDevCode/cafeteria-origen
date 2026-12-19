@@ -29,19 +29,6 @@ export function esTextoValido(
     );
 }
 
-export function esIdValido(valor: unknown): boolean {
-    if (typeof valor === 'number') {
-        return Number.isSafeInteger(valor) && valor > 0;
-    }
-
-    if (typeof valor === 'string') {
-        return /^[1-9]\d*$/.test(valor) &&
-        Number.isSafeInteger(Number(valor));
-    }
-
-    return false;
-}
-
 export class ErrorValidacion extends Error {
     readonly status = 400;
 

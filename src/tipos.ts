@@ -60,12 +60,27 @@ export interface Sesion {
   usuario: UsuarioSesion;
   creadaEn: number;
   expiraEn: number | null;
+  csrfToken?: string;
 }
+
+/** Fila de la tabla `mesas`. */
+export interface Mesa {
+  id: number;
+  numero: number;
+}
+
+export type EstadoPedidoDominio =
+  | 'pendiente'
+  | 'en_preparacion'
+  | 'listo'
+  | 'entregado'
+  | 'cancelado';
 
 /** Fila de la tabla `pedidos`. */
 export interface Pedido {
   id: number;
   mesa: string | null;
+  mesa_id?: number | null;
   cliente: string | null;
   estado: string;
   total: Numerico;
@@ -80,10 +95,6 @@ export interface PedidoItem {
   cantidad: number;
   precio_unitario: Numerico;
   producto_nombre: string;
-}
-
-export interface PedidoConItems extends Pedido {
-  items: PedidoItem[];
 }
 
 /** Fila de la tabla `comentarios`. */

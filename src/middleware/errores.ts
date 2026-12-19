@@ -10,6 +10,19 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { ErrorHttp } from '../tipos';
 
+export const MENSAJE_TAMANO_EXCEDIDO_GENERAL =
+  'La solicitud supera el tamaño máximo permitido.';
+
+function esErrorTamanoExcedido(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  const tipo = 'type' in err ? err.type : undefined;
+  const status = 'status' in err ? err.status : undefined;
+  const statusCode = 'statusCode' in err ? err.statusCode : undefined;
+  return tipo === 'entity.too.large' || status === 413 || statusCode === 413;
+}
+
 export function rutaNoEncontrada(req: Request, res: Response): void {
   res.status(404).json({
     error: 'Ruta no encontrada',
@@ -26,6 +39,13 @@ export function manejadorErrores(
 ): void {
   // El detalle técnico queda únicamente en los logs del servidor.
   console.error('[error]', err);
+
+  if (esErrorTamanoExcedido(err)) {
+    res.status(413).json({
+      error: MENSAJE_TAMANO_EXCEDIDO_GENERAL,
+    });
+    return;
+  }
 
   // Conservar únicamente códigos de error HTTP válidos.
   const status =
