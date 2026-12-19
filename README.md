@@ -333,7 +333,381 @@ type Mutation {
 
 ## Ejemplos de operaciones GraphQL
 
-<!-- Sección reservada para Ola 5 — Julieta Dabús (docs/024-cierre-dabus) -->
+Todas las operaciones del contrato de producción ([`src/graphql/schema.graphql`](src/graphql/schema.graphql)) se envían mediante `POST /graphql` con `Content-Type: application/json` (y cookie `sid` cuando requieren sesión).
+
+### Queries
+
+#### 1. `productos` — Listar productos del menú con filtros opcionales
+- **Rol requerido:** Pública (sin sesión).
+- **Origen en el frontend:** [`src/public/js/app.js`](src/public/js/app.js) (`QUERY_LISTAR_PRODUCTOS_MENU`).
+
+```graphql
+query ListarProductosMenu($filtro: FiltroProductos) {
+  productos(filtro: $filtro) {
+    id
+    tipo
+    nombre
+    tamanio
+    precio
+    variedad {
+      nombre
+      descripcion
+    }
+  }
+}
+```
+
+```json
+{
+  "filtro": {
+    "tipo": "EXPRESO",
+    "origen": "Colombia"
+  }
+}
+```
+
+#### 2. `producto` — Obtener el detalle de un producto por ID
+- **Rol requerido:** Pública (sin sesión).
+- **Origen:** según [`src/graphql/schema.graphql`](src/graphql/schema.graphql) *(no utilizada directamente por el frontend actual)*.
+
+```graphql
+query ObtenerProducto($id: ID!) {
+  producto(id: $id) {
+    id
+    tipo
+    nombre
+    tamanio
+    gramosCafe
+    precio
+    variedad {
+      nombre
+      descripcion
+    }
+  }
+}
+```
+
+```json
+{
+  "id": "5"
+}
+```
+
+#### 3. `pedido` — Consultar un pedido por ID ("Seguí tu pedido")
+- **Rol requerido:** Pública (sin sesión). *(Seleccionar el campo anidado `mesa { pedidos { ... } }` exige rol `BARISTA`, `MOZO` o `ADMIN` — Falla #30).*
+- **Origen en el frontend:** [`src/public/js/app.js`](src/public/js/app.js) (`QUERY_CONSULTAR_PEDIDO`).
+
+```graphql
+query ConsultarPedido($id: ID!) {
+  pedido(id: $id) {
+    id
+    estado
+    total
+    creadoEn
+    mesa {
+      numero
+    }
+    items {
+      cantidad
+      subtotal
+      producto {
+        nombre
+      }
+    }
+  }
+}
+```
+
+```json
+{
+  "id": "1"
+}
+```
+
+#### 4. `pedidos` — Listar pedidos de la cola de la barra
+- **Rol requerido:** `BARISTA`, `MOZO` o `ADMIN`.
+- **Origen en el frontend:** [`src/public/js/barra.js`](src/public/js/barra.js) (`QUERY_COLA_DE_LA_BARRA`).
+
+```graphql
+query ColaDeLaBarra {
+  pendientes: pedidos(estado: PENDIENTE) {
+    id
+    estado
+    creadoEn
+    mesa {
+      numero
+    }
+    items {
+      cantidad
+      producto {
+        nombre
+      }
+    }
+  }
+  enPreparacion: pedidos(estado: EN_PREPARACION) {
+    id
+    estado
+    creadoEn
+    mesa {
+      numero
+    }
+    items {
+      cantidad
+      producto {
+        nombre
+      }
+    }
+  }
+}
+```
+
+```json
+{}
+```
+
+#### 5. `resenas` — Listar reseñas publicadas
+- **Rol requerido:** Pública (sin sesión).
+- **Origen en el frontend:** [`src/public/js/app.js`](src/public/js/app.js) (`QUERY_LISTAR_RESENAS`).
+
+```graphql
+query ListarResenas {
+  resenas {
+    id
+    autor
+    texto
+    puntaje
+    creadaEn
+  }
+}
+```
+
+```json
+{}
+```
+
+#### 6. `reportePorOrigen` — Reporte de ventas agrupado por origen
+- **Rol requerido:** `ADMIN`.
+- **Origen en el frontend:** [`src/public/js/admin.js`](src/public/js/admin.js) (`QUERY_REPORTE_POR_ORIGEN_ADMIN`).
+
+```graphql
+query ReportePorOrigenAdmin($desde: String, $hasta: String) {
+  reportePorOrigen(desde: $desde, hasta: $hasta) {
+    origen
+    unidades
+    facturado
+  }
+}
+```
+
+```json
+{
+  "desde": "2026-12-01",
+  "hasta": "2026-12-31"
+}
+```
+
+#### 7. `usuarios` — Listar usuarios registrados
+- **Rol requerido:** `ADMIN`.
+- **Origen en el frontend:** [`src/public/js/admin.js`](src/public/js/admin.js) (`QUERY_USUARIOS_ADMIN`).
+
+```graphql
+query ListarUsuariosAdmin {
+  usuarios {
+    id
+    usuario
+    rol
+  }
+}
+```
+
+```json
+{}
+```
+
+#### 8. `yo` — Consultar el usuario de la sesión activa
+- **Rol requerido:** Pública (sin sesión devuelve `null`; con sesión devuelve el usuario autenticado).
+- **Origen en el frontend:** [`src/public/js/admin.js`](src/public/js/admin.js) (`QUERY_SESION_ACTUAL_ADMIN`; equivalente a `SesionActualBarra` en [`src/public/js/barra.js`](src/public/js/barra.js)).
+
+```graphql
+query SesionActualAdmin {
+  yo {
+    id
+    usuario
+    rol
+  }
+}
+```
+
+```json
+{}
+```
+
+### Mutaciones
+
+#### 1. `login` — Iniciar sesión y emitir cookie `sid`
+- **Rol requerido:** Pública (sin sesión).
+- **Origen en el frontend:** [`src/public/js/admin.js`](src/public/js/admin.js) (`MUTATION_LOGIN_ADMIN`; equivalente a `LoginBarra` en [`src/public/js/barra.js`](src/public/js/barra.js)).
+
+```graphql
+mutation LoginAdmin($usuario: String!, $contrasena: String!) {
+  login(usuario: $usuario, contrasena: $contrasena) {
+    id
+    usuario
+    rol
+  }
+}
+```
+
+```json
+{
+  "usuario": "admin",
+  "contrasena": "********"
+}
+```
+
+#### 2. `logout` — Cerrar sesión e invalidar la sesión en el servidor
+- **Rol requerido:** Pública (invalida la sesión activa si existe y limpia la cookie `sid`).
+- **Origen en el frontend:** [`src/public/js/admin.js`](src/public/js/admin.js) (`MUTATION_LOGOUT_ADMIN`; equivalente a `LogoutBarra` en [`src/public/js/barra.js`](src/public/js/barra.js)).
+
+```graphql
+mutation LogoutAdmin {
+  logout
+}
+```
+
+```json
+{}
+```
+
+#### 3. `crearPedido` — Crear un pedido nuevo
+- **Rol requerido:** Pública (sin sesión).
+- **Origen en el frontend:** [`src/public/js/app.js`](src/public/js/app.js) (`MUTATION_CREAR_PEDIDO`).
+
+```graphql
+mutation CrearPedido($input: NuevoPedidoInput!) {
+  crearPedido(input: $input) {
+    id
+    estado
+    total
+    creadoEn
+    mesa {
+      id
+      numero
+    }
+  }
+}
+```
+
+```json
+{
+  "input": {
+    "mesaId": 4,
+    "items": [
+      { "productoId": "5", "cantidad": 2 },
+      { "productoId": "19", "cantidad": 1 }
+    ]
+  }
+}
+```
+
+Respuesta de ejemplo:
+
+```json
+{
+  "data": {
+    "crearPedido": {
+      "id": "1",
+      "estado": "PENDIENTE",
+      "total": 17220,
+      "creadoEn": "2026-12-19T15:30:00.000Z",
+      "mesa": {
+        "id": "4",
+        "numero": 4
+      }
+    }
+  }
+}
+```
+
+#### 4. `cambiarEstadoPedido` — Avanzar o cancelar el estado de un pedido
+- **Rol requerido:** `BARISTA` o `ADMIN`.
+- **Origen en el frontend:** [`src/public/js/barra.js`](src/public/js/barra.js) (`MUTATION_CAMBIAR_ESTADO_PEDIDO`).
+
+```graphql
+mutation CambiarEstadoPedido($id: ID!, $estado: EstadoPedido!) {
+  cambiarEstadoPedido(id: $id, estado: $estado) {
+    id
+    estado
+  }
+}
+```
+
+```json
+{
+  "id": "1",
+  "estado": "EN_PREPARACION"
+}
+```
+
+#### 5. `crearResena` — Publicar una reseña
+- **Rol requerido:** Cualquier usuario autenticado (`CLIENTE`, `MOZO`, `BARISTA` o `ADMIN`).
+- **Origen en el frontend:** [`src/public/js/app.js`](src/public/js/app.js) (`MUTATION_CREAR_RESENA`).
+
+```graphql
+mutation CrearResena($texto: String!, $puntaje: Int!) {
+  crearResena(texto: $texto, puntaje: $puntaje) {
+    id
+    autor
+    texto
+    puntaje
+    creadaEn
+  }
+}
+```
+
+```json
+{
+  "texto": "Excelente espresso de Colombia y muy buena atención.",
+  "puntaje": 5
+}
+```
+
+#### 6. `cambiarRol` — Modificar el rol de otro usuario
+- **Rol requerido:** `ADMIN` *(un administrador no puede modificar su propio rol — Falla #19)*.
+- **Origen en el frontend:** [`src/public/js/admin.js`](src/public/js/admin.js) (`MUTATION_CAMBIAR_ROL_ADMIN`).
+
+```graphql
+mutation CambiarRolAdmin($usuarioId: ID!, $rol: Rol!) {
+  cambiarRol(usuarioId: $usuarioId, rol: $rol) {
+    id
+    usuario
+    rol
+  }
+}
+```
+
+```json
+{
+  "usuarioId": "4",
+  "rol": "BARISTA"
+}
+```
+
+#### 7. `probarConexion` — Comprobar conectividad contra un host de la lista blanca
+- **Rol requerido:** `ADMIN`.
+- **Origen en el frontend:** [`src/public/js/admin.js`](src/public/js/admin.js) (`MUTATION_PROBAR_CONEXION_ADMIN`).
+
+```graphql
+mutation ProbarConexionAdmin($host: String!) {
+  probarConexion(host: $host)
+}
+```
+
+```json
+{
+  "host": "127.0.0.1"
+}
+```
 
 ---
 
